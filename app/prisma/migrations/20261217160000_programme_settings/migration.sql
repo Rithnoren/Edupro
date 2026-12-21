@@ -1,0 +1,3 @@
+ALTER TABLE "Programme"
+  ADD COLUMN "shortName" TEXT,
+  ADD COLUMN "active" BOOLEAN NOT NULL DEFAULT true;

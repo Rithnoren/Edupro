@@ -1,0 +1,36 @@
+## Your objectives so far
+
+**Goal:** turn the current single-school, single-campus K-12 system (Next.js 15, Prisma, PostgreSQL) into a multi-tenant platform.
+
+### 1. Tenancy
+- A school group or brand can have **multiple schools**, and each school can have **multiple branches/campuses**.
+- A single school with one main campus must still work with the same model.
+- My proposed base model is **Organization → School → Campus**. You haven't explicitly confirmed it, but you asked me to implement accordingly.
+
+### 2. Settings
+- Settings are set **school-wide by default**.
+- Each campus can **customize its own settings**.
+- **Exception:** the logo and branding can't be changed at campus level. I assumed "log" meant "logo".
+- You confirmed that each **school manages its own branding**. Campuses cannot override it, and there is no single brand for the whole organization.
+
+### 3. Curricula and programmes
+- A school can offer **IB, Cambridge and the National Curriculum**, plus the **IEYC early years programme**.
+- Your wording was "from grade 1 to grade 2". I took this to mean the grade range is configurable, not hard-coded.
+- You confirmed that **one student follows only one programme at a time**. There are no simultaneous or combined programmes.
+
+### 4. Advice you asked for
+- UI/UX design: context switcher, settings inheritance, branding.
+- Database architecture and isolation.
+- A development plan.
+- A review of the existing app and tech stack for fit and scale.
+
+### 5. Implementation
+- You chose a **phased rollout, starting with the multi-tenant foundation**.
+- Project rules: treat the data as dummy data, ask before destructive resets or file deletions, and use isolated test databases.
+
+### Where we are
+- I've reviewed the code. I found that the app **currently uses only the first active campus** and has **no organization level**. It also has one role per user and no campus setting overrides.
+- I had started reading the seed, migrations, session and tests to prepare **Phase 1**. **No code has been changed yet.**
+
+### Next step
+Phase 1 would add the `Organization` model, a migration that moves existing data under a default organization, and tests on an isolated database. Say "go ahead" and I'll continue.

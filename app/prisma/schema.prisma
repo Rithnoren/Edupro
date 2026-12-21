@@ -1,0 +1,758 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  url      = env("DATABASE_URL")
+  provider = "postgresql"
+}
+
+enum Role {
+  SUPER_ADMIN
+  CAMPUS_ADMIN
+  TEACHER
+  STUDENT
+  PARENT
+  STAFF
+}
+
+enum Sex {
+  MALE
+  FEMALE
+  OTHER
+}
+
+enum Day {
+  MONDAY
+  TUESDAY
+  WEDNESDAY
+  THURSDAY
+  FRIDAY
+}
+
+enum TxType {
+  INCOME
+  EXPENSE
+}
+
+enum YearEnrollmentStatus {
+  ENROLLED
+  TRANSFERRED
+  GRADUATED
+  WITHDRAWN
+}
+
+enum AcademicTaskType {
+  FORMATIVE
+  SUMMATIVE
+  HOMEWORK
+}
+
+enum SubmissionStatus {
+  SUBMITTED
+  LATE
+  MISSING
+  EXCUSED
+}
+
+enum SectionAttendanceStatus {
+  PRESENT
+  ABSENT
+  LATE
+  EXCUSED
+  MEDICAL
+}
+
+// ---------- Organisation / configuration ----------
+
+enum ScopeType {
+  ORGANIZATION
+  SCHOOL
+  CAMPUS
+}
+
+// Tenant boundary. Schools belong to exactly one organization (a trigger creates
+// one for legacy inserts that omit it).
+model Organization {
+  id        String   @id @default(cuid())
+  name      String
+  slug      String   @unique
+  active    Boolean  @default(true)
+  settings  Json     @default("{}")
+  createdAt DateTime @default(now())
+
+  schools         School[]
+  roleAssignments RoleAssignment[]
+}
+
+// Grants a role over an organization, a school or a single campus. The role enum
+// is the legacy one; an organization admin is SUPER_ADMIN at ORGANIZATION scope.
+model RoleAssignment {
+  id             String       @id @default(cuid())
+  userId         String
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role           Role
+  scope          ScopeType
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  schoolId       String?
+  school         School?      @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  campusId       String?
+  campus         Campus?      @relation(fields: [campusId], references: [id], onDelete: Cascade)
+  // "ORGANIZATION:<id>" | "SCHOOL:<id>" | "CAMPUS:<id>"; checked against scope by the database
+  scopeKey       String
+  active         Boolean      @default(true)
+  createdAt      DateTime     @default(now())
+  createdById    String?
+
+  @@unique([userId, role, scopeKey])
+  @@index([userId, active])
+  @@index([organizationId])
+}
+
+model School {
+  id           String   @id @default(cuid())
+  organizationId String?
+  organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  name         String
+  logoUrl      String?
+  primaryColor String   @default("#C3EBFA")
+  accentColor  String   @default("#FAE27C")
+  timezone     String   @default("Asia/Phnom_Penh")
+  currency     String   @default("USD")
+  // Feature toggles, e.g. {"finance":true,"attendance":true,"messages":false}
+  modules      Json     @default("{}")
+  // Free-form configuration: terms, working days, period length, ...
+  settings     Json     @default("{}")
+  createdAt    DateTime @default(now())
+
+  campuses      Campus[]
+  curricula     Curriculum[]
+  academicYears AcademicYear[]
+  users         User[]
+  roleAssignments RoleAssignment[]
+
+  @@index([organizationId])
+}
+
+model Campus {
+  id        String   @id @default(cuid())
+  schoolId  String
+  school    School   @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  name      String
+  code      String
+  address   String?
+  phone     String?
+  active    Boolean  @default(true)
+  settings  Json     @default("{}")
+  createdAt DateTime @default(now())
+
+  users         User[]
+  teachers      Teacher[]
+  students      Student[]
+  parents       Parent[]
+  grades        Grade[]
+  classes       Class[]
+  subjects      Subject[]
+  lessons       Lesson[]
+  exams         Exam[]
+  assignments   Assignment[]
+  results       Result[]
+  attendances   Attendance[]
+  events        Event[]
+  announcements Announcement[]
+  transactions  Transaction[]
+  userAssignments UserCampus[]
+  roleAssignments RoleAssignment[]
+  transfersFrom StudentTransfer[] @relation("TransferFrom")
+  transfersTo   StudentTransfer[] @relation("TransferTo")
+  academicYears AcademicYear[]
+  yearEnrollments StudentYearEnrollment[]
+  subjectSections SubjectSection[]
+
+  @@unique([schoolId, code])
+  @@unique([id, schoolId])
+}
+
+model AcademicYear {
+  id        String   @id @default(cuid())
+  schoolId  String
+  school    School   @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  name      String
+  startDate DateTime
+  endDate   DateTime
+  current   Boolean  @default(false)
+  startedAt DateTime?
+  campusId  String?
+  campus    Campus?  @relation(fields: [campusId, schoolId], references: [id, schoolId], onDelete: Restrict)
+  programmeId String?
+  programme Programme? @relation(fields: [programmeId], references: [id], onDelete: Restrict)
+  terms     AcademicTerm[]
+  studentEnrollments StudentYearEnrollment[]
+  subjectSections SubjectSection[]
+
+  @@index([schoolId, campusId])
+  @@index([programmeId])
+}
+
+model AcademicTerm {
+  id             String       @id @default(cuid())
+  academicYearId String
+  academicYear   AcademicYear @relation(fields: [academicYearId], references: [id], onDelete: Restrict)
+  name           String
+  startDate      DateTime
+  endDate        DateTime
+  tasks          AcademicTask[]
+
+  @@unique([academicYearId, name])
+}
+
+// ---------- Curriculum (IB, Cambridge, ...) ----------
+
+model Curriculum {
+  id         String      @id @default(cuid())
+  schoolId   String
+  school     School      @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  code       String // IB | CAMBRIDGE | NATIONAL ...
+  name       String
+  active     Boolean     @default(true)
+  programmes Programme[]
+
+  @@unique([schoolId, code])
+}
+
+model Programme {
+  id           String          @id @default(cuid())
+  curriculumId String
+  curriculum   Curriculum      @relation(fields: [curriculumId], references: [id], onDelete: Cascade)
+  code         String // PYP, MYP, DP, PRIMARY, IGCSE, A_LEVEL ...
+  name         String
+  shortName    String?
+  active       Boolean         @default(true)
+  gradeFrom    Int
+  gradeTo      Int
+  boundaries   GradeBoundary[]
+  classes      Class[]
+  subjects     Subject[]
+  studentEnrollments StudentYearEnrollment[]
+  subjectSections SubjectSection[]
+  gradeMappings ProgrammeGrade[]
+  academicYears AcademicYear[]
+
+  @@unique([curriculumId, code])
+}
+
+// Converts a percentage into the curriculum's grade, e.g. IB MYP 1-7, Cambridge A*-G
+model GradeBoundary {
+  id          String    @id @default(cuid())
+  programmeId String
+  programme   Programme @relation(fields: [programmeId], references: [id], onDelete: Cascade)
+  minPercent  Float
+  grade       String
+  points      Float?
+  descriptor  String?
+
+  @@index([programmeId, minPercent])
+}
+
+// ---------- Users ----------
+
+model User {
+  id           String    @id @default(cuid())
+  email        String    @unique
+  passwordHash String
+  name         String
+  role         Role
+  active       Boolean   @default(true)
+  schoolId     String
+  school       School    @relation(fields: [schoolId], references: [id])
+  campusId     String? // null => all campuses (SUPER_ADMIN)
+  campus       Campus?   @relation(fields: [campusId], references: [id])
+  lastLoginAt  DateTime?
+  createdAt    DateTime  @default(now())
+
+  teacher Teacher?
+  student Student?
+  parent  Parent?
+  campusAssignments UserCampus[]
+  roleAssignments RoleAssignment[]
+  sectionAttendanceRecords SectionAttendance[] @relation("AttendanceRecorder")
+
+  @@unique([id, schoolId])
+}
+
+model UserCampus {
+  userId   String
+  campusId String
+  user     User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  campus   Campus @relation(fields: [campusId], references: [id], onDelete: Cascade)
+
+  @@id([userId, campusId])
+}
+
+model Teacher {
+  id       String    @id @default(cuid())
+  userId   String    @unique
+  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  campusId String
+  campus   Campus    @relation(fields: [campusId], references: [id])
+  code     String
+  phone    String?
+  address  String?
+  sex      Sex       @default(OTHER)
+  subjects Subject[]
+  classes  Class[]
+  lessons  Lesson[]
+  sectionAssignments SectionTeacher[]
+
+  @@unique([campusId, code])
+}
+
+model Parent {
+  id       String    @id @default(cuid())
+  userId   String    @unique
+  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  campusId String
+  campus   Campus    @relation(fields: [campusId], references: [id])
+  phone    String?
+  address  String?
+  students Student[]
+  guardianLinks StudentGuardian[]
+
+  @@unique([id, userId])
+}
+
+model Student {
+  id       String    @id @default(cuid())
+  userId   String    @unique
+  user     User      @relation(fields: [userId], references: [id], onDelete: Restrict)
+  campusId String
+  campus   Campus    @relation(fields: [campusId], references: [id])
+  code     String
+  phone    String?
+  address  String?
+  sex      Sex       @default(OTHER)
+  birthday DateTime?
+  gradeId  String
+  grade    Grade     @relation(fields: [gradeId], references: [id])
+  classId  String
+  class    Class     @relation(fields: [classId], references: [id])
+  parentId String?
+  parent   Parent?   @relation(fields: [parentId], references: [id], onDelete: SetNull)
+  archivedAt DateTime?
+  archivedById String?
+  archivedLoginWasActive Boolean?
+
+  results     Result[]
+  attendances Attendance[]
+  transfers   StudentTransfer[]
+  yearEnrollments StudentYearEnrollment[]
+  sectionEnrollments SectionEnrollment[]
+  taskSubmissions TaskSubmission[]
+  sectionAttendance SectionAttendance[]
+  guardians StudentGuardian[]
+
+  @@unique([campusId, code])
+  @@unique([id, userId])
+}
+
+model StudentGuardian {
+  studentId     String
+  student       Student @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  parentId      String
+  parent        Parent  @relation(fields: [parentId], references: [id], onDelete: Restrict)
+  studentUserId String
+  parentUserId  String
+  schoolId      String
+  createdAt     DateTime @default(now())
+
+  @@id([studentId, parentId])
+  @@index([parentId])
+}
+
+model StudentTransfer {
+  id              String   @id @default(cuid())
+  studentId       String
+  student         Student  @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  fromCampusId    String
+  fromCampus      Campus   @relation("TransferFrom", fields: [fromCampusId], references: [id])
+  toCampusId      String
+  toCampus        Campus   @relation("TransferTo", fields: [toCampusId], references: [id])
+  fromGrade       String
+  fromClass       String
+  toGrade         String
+  toClass         String
+  transferredAt   DateTime @default(now())
+  transferredById String
+
+  @@index([studentId, transferredAt])
+}
+
+// ---------- Academic structure ----------
+
+model Grade {
+  id       String    @id @default(cuid())
+  campusId String
+  campus   Campus    @relation(fields: [campusId], references: [id], onDelete: Cascade)
+  level    Int
+  name     String
+  classes  Class[]
+  students Student[]
+  yearEnrollments StudentYearEnrollment[]
+  programmes ProgrammeGrade[]
+  sections SectionGrade[]
+
+  @@unique([campusId, level])
+  @@unique([id, campusId])
+}
+
+model Class {
+  id           String     @id @default(cuid())
+  campusId     String
+  campus       Campus     @relation(fields: [campusId], references: [id], onDelete: Cascade)
+  name         String
+  capacity     Int        @default(30)
+  gradeId      String
+  grade        Grade      @relation(fields: [gradeId], references: [id])
+  programmeId  String?
+  programme    Programme? @relation(fields: [programmeId], references: [id], onDelete: SetNull)
+  supervisorId String?
+  supervisor   Teacher?   @relation(fields: [supervisorId], references: [id], onDelete: SetNull)
+
+  students      Student[]
+  lessons       Lesson[]
+  events        Event[]
+  announcements Announcement[]
+  yearEnrollments StudentYearEnrollment[]
+
+  @@unique([campusId, name])
+}
+
+model Subject {
+  id          String     @id @default(cuid())
+  campusId    String
+  campus      Campus     @relation(fields: [campusId], references: [id], onDelete: Cascade)
+  name        String
+  programmeId String?
+  programme   Programme? @relation(fields: [programmeId], references: [id], onDelete: SetNull)
+  teachers    Teacher[]
+  lessons     Lesson[]
+  sections    SubjectSection[]
+
+  @@unique([campusId, name])
+}
+
+model Lesson {
+  id          String       @id @default(cuid())
+  campusId    String
+  campus      Campus       @relation(fields: [campusId], references: [id], onDelete: Cascade)
+  name        String
+  day         Day
+  startTime   String // "HH:mm"
+  endTime     String // "HH:mm"
+  subjectId   String
+  subject     Subject      @relation(fields: [subjectId], references: [id])
+  classId     String
+  class       Class        @relation(fields: [classId], references: [id])
+  teacherId   String
+  teacher     Teacher      @relation(fields: [teacherId], references: [id])
+  exams       Exam[]
+  assignments Assignment[]
+  attendances Attendance[]
+}
+
+// New academic records are separate from legacy homerooms and timetable lessons.
+model StudentYearEnrollment {
+  id             String               @id @default(cuid())
+  campusId       String
+  campus         Campus               @relation(fields: [campusId], references: [id], onDelete: Restrict)
+  studentId      String
+  student        Student              @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  academicYearId String
+  academicYear   AcademicYear         @relation(fields: [academicYearId], references: [id], onDelete: Restrict)
+  programmeId    String
+  programme      Programme            @relation(fields: [programmeId], references: [id], onDelete: Restrict)
+  gradeId        String
+  grade          Grade                @relation(fields: [gradeId], references: [id], onDelete: Restrict)
+  homeroomId     String?
+  homeroom       Class?               @relation(fields: [homeroomId], references: [id], onDelete: Restrict)
+  status         YearEnrollmentStatus @default(ENROLLED)
+  startDate      DateTime
+  endDate        DateTime?
+
+  @@index([studentId, academicYearId])
+  @@index([campusId, academicYearId])
+}
+
+model SubjectSection {
+  id             String         @id @default(cuid())
+  campusId       String
+  campus         Campus         @relation(fields: [campusId], references: [id], onDelete: Restrict)
+  academicYearId String
+  academicYear   AcademicYear   @relation(fields: [academicYearId], references: [id], onDelete: Restrict)
+  programmeId    String
+  programme      Programme      @relation(fields: [programmeId], references: [id], onDelete: Restrict)
+  subjectId      String
+  subject        Subject        @relation(fields: [subjectId], references: [id], onDelete: Restrict)
+  name           String
+  enrollments    SectionEnrollment[]
+  teachers       SectionTeacher[]
+  units          TeachingUnit[]
+  lessons        TeachingLesson[]
+  tasks          AcademicTask[]
+  timetableSlots SectionTimetableSlot[]
+  attendance     SectionAttendance[]
+  grades         SectionGrade[]
+
+  @@unique([campusId, academicYearId, name])
+  @@unique([id, campusId])
+}
+
+model ProgrammeGrade {
+  programmeId String
+  programme   Programme @relation(fields: [programmeId], references: [id], onDelete: Restrict)
+  gradeId     String
+  campusId    String
+  grade       Grade     @relation(fields: [gradeId, campusId], references: [id, campusId], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([programmeId, gradeId])
+  @@index([gradeId])
+}
+
+model SectionGrade {
+  sectionId String
+  campusId  String
+  section   SubjectSection @relation(fields: [sectionId, campusId], references: [id, campusId], onDelete: Restrict, onUpdate: Restrict)
+  gradeId   String
+  grade     Grade          @relation(fields: [gradeId, campusId], references: [id, campusId], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([sectionId, gradeId])
+  @@index([gradeId])
+}
+
+model SectionEnrollment {
+  id        String         @id @default(cuid())
+  sectionId String
+  section   SubjectSection @relation(fields: [sectionId], references: [id], onDelete: Restrict)
+  studentId String
+  student   Student        @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  joinedAt  DateTime
+  leftAt    DateTime?
+
+  @@index([studentId, sectionId])
+}
+
+model SectionTeacher {
+  id        String         @id @default(cuid())
+  sectionId String
+  section   SubjectSection @relation(fields: [sectionId], references: [id], onDelete: Restrict)
+  teacherId String
+  teacher   Teacher        @relation(fields: [teacherId], references: [id], onDelete: Restrict)
+  startDate DateTime
+  endDate   DateTime?
+
+  @@index([teacherId, sectionId])
+}
+
+model TeachingUnit {
+  id        String         @id @default(cuid())
+  sectionId String
+  section   SubjectSection @relation(fields: [sectionId], references: [id], onDelete: Restrict)
+  title     String
+  lessons   TeachingLesson[]
+  tasks     AcademicTask[]
+
+  @@unique([id, sectionId])
+  @@index([sectionId])
+}
+
+model TeachingLesson {
+  id        String         @id @default(cuid())
+  sectionId String
+  section   SubjectSection @relation(fields: [sectionId], references: [id], onDelete: Restrict)
+  unitId    String?
+  unit      TeachingUnit?  @relation(fields: [unitId], references: [id], onDelete: Restrict)
+  title     String
+  startsAt  DateTime?
+  endsAt    DateTime?
+  tasks     AcademicTask[]
+  attendance SectionAttendance[]
+
+  @@unique([id, sectionId])
+  @@unique([id, unitId, sectionId])
+  @@index([sectionId, unitId])
+}
+
+model AcademicTask {
+  id             String           @id @default(cuid())
+  sectionId      String
+  section        SubjectSection   @relation(fields: [sectionId], references: [id], onDelete: Restrict)
+  unitId         String?
+  unit           TeachingUnit?    @relation(fields: [unitId], references: [id], onDelete: Restrict)
+  teachingLessonId String?
+  teachingLesson TeachingLesson?  @relation(fields: [teachingLessonId], references: [id], onDelete: Restrict)
+  academicTermId String?
+  academicTerm   AcademicTerm?    @relation(fields: [academicTermId], references: [id], onDelete: Restrict)
+  title          String
+  type           AcademicTaskType
+  maxScore       Float?
+  dueAt          DateTime?
+  published      Boolean          @default(false)
+  submissions    TaskSubmission[]
+
+  @@index([sectionId, academicTermId])
+}
+
+model TaskSubmission {
+  id          String           @id @default(cuid())
+  taskId      String
+  task        AcademicTask     @relation(fields: [taskId], references: [id], onDelete: Restrict)
+  studentId   String
+  student     Student          @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  status      SubmissionStatus
+  score       Float?
+  gradeLabel  String?
+  comment     String?
+  content     String?
+  gradeSnapshot Json?
+  submittedAt DateTime?
+
+  @@unique([taskId, studentId])
+}
+
+model SectionTimetableSlot {
+  id        String         @id @default(cuid())
+  sectionId String
+  section   SubjectSection @relation(fields: [sectionId], references: [id], onDelete: Restrict)
+  day       Day
+  startTime String
+  endTime   String
+
+  @@index([sectionId])
+}
+
+model SectionAttendance {
+  id               String                  @id @default(cuid())
+  sectionId        String
+  section          SubjectSection          @relation(fields: [sectionId], references: [id], onDelete: Restrict)
+  studentId        String
+  student          Student                 @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  teachingLessonId String?
+  teachingLesson   TeachingLesson?         @relation(fields: [teachingLessonId], references: [id], onDelete: Restrict)
+  date             DateTime
+  period           String                  @default("")
+  status           SectionAttendanceStatus
+  note             String?
+  recordedById     String
+  recordedBy       User                    @relation("AttendanceRecorder", fields: [recordedById], references: [id], onDelete: Restrict)
+
+  @@unique([sectionId, studentId, date, period])
+  @@index([studentId, date])
+}
+
+model Exam {
+  id        String   @id @default(cuid())
+  campusId  String
+  campus    Campus   @relation(fields: [campusId], references: [id], onDelete: Cascade)
+  title     String
+  startTime DateTime
+  endTime   DateTime
+  maxScore  Float    @default(100)
+  lessonId  String
+  lesson    Lesson   @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  results   Result[]
+}
+
+model Assignment {
+  id        String   @id @default(cuid())
+  campusId  String
+  campus    Campus   @relation(fields: [campusId], references: [id], onDelete: Cascade)
+  title     String
+  startDate DateTime
+  dueDate   DateTime
+  maxScore  Float    @default(100)
+  lessonId  String
+  lesson    Lesson   @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  results   Result[]
+}
+
+model Result {
+  id           String      @id @default(cuid())
+  campusId     String
+  campus       Campus      @relation(fields: [campusId], references: [id], onDelete: Cascade)
+  score        Float
+  studentId    String
+  student      Student     @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  examId       String?
+  exam         Exam?       @relation(fields: [examId], references: [id], onDelete: Restrict)
+  assignmentId String?
+  assignment   Assignment? @relation(fields: [assignmentId], references: [id], onDelete: Restrict)
+  gradeSnapshot Json?
+  createdAt    DateTime    @default(now())
+}
+
+model Attendance {
+  id        String   @id @default(cuid())
+  campusId  String
+  campus    Campus   @relation(fields: [campusId], references: [id], onDelete: Cascade)
+  date      DateTime
+  present   Boolean
+  studentId String
+  student   Student  @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  lessonId  String?
+  lesson    Lesson?  @relation(fields: [lessonId], references: [id], onDelete: SetNull)
+
+  @@index([campusId, date])
+}
+
+model Event {
+  id          String   @id @default(cuid())
+  campusId    String
+  campus      Campus   @relation(fields: [campusId], references: [id], onDelete: Cascade)
+  title       String
+  description String
+  startTime   DateTime
+  endTime     DateTime
+  classId     String?
+  class       Class?   @relation(fields: [classId], references: [id], onDelete: SetNull)
+}
+
+model Announcement {
+  id          String   @id @default(cuid())
+  campusId    String
+  campus      Campus   @relation(fields: [campusId], references: [id], onDelete: Cascade)
+  title       String
+  description String
+  date        DateTime
+  classId     String?
+  class       Class?   @relation(fields: [classId], references: [id], onDelete: SetNull)
+}
+
+model Transaction {
+  id       String   @id @default(cuid())
+  campusId String
+  campus   Campus   @relation(fields: [campusId], references: [id], onDelete: Cascade)
+  type     TxType
+  category String
+  amount   Float
+  date     DateTime
+
+  @@index([campusId, date])
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  userId    String?
+  schoolId  String?
+  organizationId String? // filled by a trigger from schoolId
+  action    String
+  entity    String
+  entityId  String?
+  campusId  String?
+  beforeJson Json?
+  afterJson Json?
+  createdAt DateTime @default(now())
+
+  @@index([schoolId, createdAt])
+  @@index([organizationId, createdAt])
+}

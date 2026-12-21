@@ -1,0 +1,124 @@
+@import "tailwindcss";
+
+@theme {
+  --color-lamaSky: var(--brand-primary, #c3ebfa);
+  --color-lamaSkyLight: #edf9fd;
+  --color-lamaPurple: #cfceff;
+  --color-lamaPurpleLight: #f1f0ff;
+  --color-lamaYellow: var(--brand-accent, #fae27c);
+  --color-lamaYellowLight: #fefce8;
+  --font-sans: Inter, ui-sans-serif, system-ui, "Segoe UI", Roboto, Arial, sans-serif;
+}
+
+body {
+  background: #f7f8fa;
+  color: #171717;
+  font-family: var(--font-sans);
+}
+
+@layer components {
+  .input {
+    @apply w-full rounded-md ring-1 ring-gray-300 px-3 py-2 text-sm bg-white outline-none focus:ring-2 focus:ring-lamaPurple;
+  }
+  .btn-primary {
+    @apply rounded-md bg-lamaYellow px-4 py-2 text-sm font-medium text-gray-800 hover:brightness-95 cursor-pointer;
+  }
+  .btn-secondary {
+    @apply rounded-md bg-lamaSky px-4 py-2 text-sm font-medium text-gray-800 hover:brightness-95 cursor-pointer;
+  }
+  .card {
+    @apply bg-white rounded-xl p-4 shadow-sm;
+  }
+}
+
+.rbc-calendar { font-size: 12px; }
+.rbc-toolbar button { font-size: 12px; }
+
+.theme-purple {
+  --color-lamaSky: #e9e7ff;
+  --color-lamaSkyLight: #efedff;
+  --color-lamaPurple: #dedbff;
+  --color-lamaPurpleLight: #f3f2ff;
+  --color-lamaYellow: #e8e5ff;
+  --color-lamaYellowLight: #f4f3ff;
+  --chart-primary: #6253c9;
+  --chart-secondary: #aa91e0;
+  --chart-tertiary: #8171d8;
+  --schedule-event: #dedbff;
+  color: #20233d;
+}
+
+.theme-purple.app-shell {
+  background: #f4f5fa;
+}
+
+.theme-purple .btn-primary {
+  background: #5c4fd5;
+  color: #fff;
+}
+
+.theme-purple .btn-primary:hover {
+  background: #4b3fc0;
+}
+
+.theme-purple .bg-blue-600 {
+  background-color: #5c4fd5;
+}
+
+.theme-purple .hover\:bg-blue-700:hover {
+  background-color: #4b3fc0;
+}
+
+.theme-purple .bg-blue-50 {
+  background-color: #efedff;
+}
+
+.theme-purple .text-blue-700 {
+  color: #5043c6;
+}
+
+.theme-purple .input:focus {
+  --tw-ring-color: #5c4fd5;
+}
+
+.theme-purple .nav-link[aria-current="page"] {
+  background: #eeecff;
+  color: #5043c6;
+  font-weight: 600;
+}
+
+.theme-purple .resource-actions {
+  flex-wrap: wrap;
+}
+
+.theme-purple .dashboard-welcome,
+.theme-purple .login-hero {
+  background: linear-gradient(135deg, #5043c0, #6e5ad5);
+  color: #fff;
+}
+
+.theme-purple .dashboard-welcome p {
+  color: #f0eeff;
+}
+
+.theme-purple .dashboard-stat,
+.theme-purple .card {
+  background: #fff;
+  border: 1px solid #e8e8f1;
+  box-shadow: 0 1px 3px rgb(34 31 77 / 4%);
+}
+
+.theme-purple .login-hero .text-slate-600,
+.theme-purple .login-hero .text-slate-700 {
+  color: #f0eeff;
+}
+
+.theme-purple .login-hero .bg-lamaYellow {
+  background: rgb(255 255 255 / 20%);
+  color: #fff;
+}
+
+.theme-purple .login-hero .bg-white\/40 {
+  background: rgb(255 255 255 / 14%);
+  border-color: rgb(255 255 255 / 35%);
+}

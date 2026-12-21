@@ -1,0 +1,9 @@
+node_modules
+.next
+.env
+.env.*
+*.log
+*.err
+docker-compose*.yml
+Dockerfile
+.next-dev

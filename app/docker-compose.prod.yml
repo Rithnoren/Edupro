@@ -1,0 +1,47 @@
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: edupro
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD}
+      POSTGRES_DB: edupro
+    volumes:
+      - edupro-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U edupro"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  setup:
+    build:
+      context: .
+      target: tools
+    restart: "no"
+    depends_on:
+      db: { condition: service_healthy }
+    environment:
+      DATABASE_URL: postgresql://edupro:${DB_PASSWORD}@db:5432/edupro?schema=public
+      ADMIN_EMAIL: ${ADMIN_EMAIL:?set ADMIN_EMAIL}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?set ADMIN_PASSWORD}
+      SCHOOL_NAME: ${SCHOOL_NAME:-My School}
+      CAMPUS_NAME: ${CAMPUS_NAME:-Main Campus}
+
+  web:
+    build:
+      context: .
+      target: runner
+    restart: unless-stopped
+    depends_on:
+      setup: { condition: service_completed_successfully }
+    ports:
+      - "3000:3000"
+    environment:
+      DATABASE_URL: postgresql://edupro:${DB_PASSWORD}@db:5432/edupro?schema=public
+      AUTH_SECRET: ${AUTH_SECRET:?set AUTH_SECRET}
+      # Set to "false" only if you serve over plain HTTP (not recommended)
+      COOKIE_SECURE: ${COOKIE_SECURE:-true}
+
+volumes:
+  edupro-data:

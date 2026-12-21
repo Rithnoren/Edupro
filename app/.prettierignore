@@ -1,0 +1,10 @@
+node_modules
+.next
+.next-dev
+out
+build
+public
+coverage
+package-lock.json
+*.tsbuildinfo
+prisma/migrations
