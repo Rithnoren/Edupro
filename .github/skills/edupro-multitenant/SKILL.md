@@ -24,7 +24,9 @@ description: Guidance for designing and implementing multi-organization, multi-s
 - Early years use negative/zero grade levels (`early-years-grades.ts`); code `EYIC` is used for IEYC.
 - Not built yet: organization/school/campus admin screens, "all campuses" view, campus programme offerings, pagination/index review, idempotency keys, row-level security, load test.
 - Test commands: `npm run test:unit` for the database-free suites; others run with `npx tsx --test scripts/<file>` (plain `node --test` fails on TypeScript parameter properties). Dedicated databases are required; tenancy integration needs a flag-on dev server on port 31769.
-- Style: Prettier is configured but the existing code is not Prettier-formatted. Format only files you create or change (`npm run format -- <paths>`); never mass-format. `npm run lint` and `npm run typecheck` must pass.
+- Style: Prettier is configured but the existing code is not Prettier-formatted. Format only files you create or change (`npm run format -- <paths>`); never mass-format. A Husky + lint-staged pre-commit hook formats and lints staged files. `npm run lint` and `npm run typecheck` must pass.
+- Browser tests: `npm run test:e2e` (Playwright, `e2e/`) needs a seeded isolated DB and a flag-on server on port 31770. CI (`.github/workflows/ci.yml`) runs everything with production builds; a cold `next dev` can take 60+ seconds per page and causes timeouts and DB pool errors, so warm pages up and rerun before suspecting code.
+- Browser-only bugs matter: a server component that redirects to a route handler renders a blank page in Next's client router, and `req.url` can name a different host than the browser used (cookies then vanish). Use relative `Location` headers and verify navigation flows in Playwright, not only with `fetch`.
 
 ## Target model (agreed)
 - `Organization -> School (many) -> Campus (many)`. Single-school customers use one School; keep the organization level invisible to them.
