@@ -1,7 +1,8 @@
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/db";
 import { ACCESS } from "@/shared/access";
+import { canOpenPath } from "./permissions";
 import { multiTenantEnabled } from "@/lib/tenancy/flag";
 import { availableContexts, pickContext } from "@/lib/tenancy/contexts";
 import { loadContexts } from "@/lib/tenancy/load-contexts";
@@ -42,18 +43,31 @@ async function getTenantCtx(session: SessionPayload): Promise<Ctx> {
   const chosen = await verifyContextCookie((await cookies()).get(CONTEXT_COOKIE)?.value, session.uid);
   const selected = pickContext(contexts, chosen?.campusId);
   if (!selected) redirect(contexts.length ? "/select-context" : "/api/logout?reason=permissions");
-  // The cookie also feeds middleware's coarse page check, so keep it in step with the database.
-  if (chosen?.campusId !== selected.campusId || chosen.role !== selected.role || chosen.schoolId !== selected.schoolId) {
-    redirect("/api/v1/me/contexts/refresh");
-  }
-  const profileId = selected.role === "TEACHER" ? user.teacher?.id ?? null
-    : selected.role === "STUDENT" ? user.student?.id ?? null
-      : selected.role === "PARENT" ? user.parent?.id ?? null : null;
-  if (["TEACHER", "STUDENT", "PARENT"].includes(selected.role) && !profileId) redirect("/api/logout?reason=permissions");
+  // Middleware only has the cookie's role; the database role decides whether this page may be opened.
+  const pathname = (await headers()).get("x-pathname");
+  if (pathname && !canOpenPath(selected.role, pathname)) redirect("/?denied=1");
+  const profileId =
+    selected.role === "TEACHER"
+      ? (user.teacher?.id ?? null)
+      : selected.role === "STUDENT"
+        ? (user.student?.id ?? null)
+        : selected.role === "PARENT"
+          ? (user.parent?.id ?? null)
+          : null;
+  if (["TEACHER", "STUDENT", "PARENT"].includes(selected.role) && !profileId)
+    redirect("/api/logout?reason=permissions");
   return {
-    ...session, role: selected.role, schoolId: selected.schoolId, name: user.name, email: user.email, campusId: user.campusId,
-    profileId, activeCampusId: selected.campusId, allowedCampusIds: [selected.campusId],
-    organizationId: selected.organizationId, contextCount: contexts.length,
+    ...session,
+    role: selected.role,
+    schoolId: selected.schoolId,
+    name: user.name,
+    email: user.email,
+    campusId: user.campusId,
+    profileId,
+    activeCampusId: selected.campusId,
+    allowedCampusIds: [selected.campusId],
+    organizationId: selected.organizationId,
+    contextCount: contexts.length,
   };
 }
 
@@ -65,7 +79,8 @@ export async function getCtx(): Promise<Ctx> {
     where: { id: session.uid, schoolId: session.schoolId, active: true },
     select: profileSelect,
   });
-  if (!user || user.role !== session.role || (user.role === "STUDENT" && user.student?.archivedAt)) redirect("/api/logout?reason=permissions");
+  if (!user || user.role !== session.role || (user.role === "STUDENT" && user.student?.archivedAt))
+    redirect("/api/logout?reason=permissions");
   // The app runs one school with one campus: the school's first active campus.
   const campus = await prisma.campus.findFirst({
     where: { schoolId: session.schoolId, active: true },
@@ -74,13 +89,25 @@ export async function getCtx(): Promise<Ctx> {
   });
   const activeCampusId = campus?.id ?? null;
   const allowedCampusIds = activeCampusId ? [activeCampusId] : [];
-  const profileId = user.role === "TEACHER" ? user.teacher?.id ?? null
-    : user.role === "STUDENT" ? user.student?.id ?? null
-      : user.role === "PARENT" ? user.parent?.id ?? null : null;
+  const profileId =
+    user.role === "TEACHER"
+      ? (user.teacher?.id ?? null)
+      : user.role === "STUDENT"
+        ? (user.student?.id ?? null)
+        : user.role === "PARENT"
+          ? (user.parent?.id ?? null)
+          : null;
   if (["TEACHER", "STUDENT", "PARENT"].includes(user.role) && !profileId) redirect("/api/logout?reason=permissions");
   return {
-    ...session, name: user.name, email: user.email, campusId: user.campusId, profileId, activeCampusId, allowedCampusIds,
-    organizationId: null, contextCount: 1,
+    ...session,
+    name: user.name,
+    email: user.email,
+    campusId: user.campusId,
+    profileId,
+    activeCampusId,
+    allowedCampusIds,
+    organizationId: null,
+    contextCount: 1,
   };
 }
 
@@ -101,14 +128,37 @@ export function roleWhere(resource: string, ctx: Ctx): Record<string, unknown> {
 /** Combines a base filter with campus + role scoping without letting either override the other. */
 export function scoped(ctx: Ctx, resource: string, base: Record<string, unknown> = {}): any {
   const campusIds = ctx.activeCampusId ? [ctx.activeCampusId] : ctx.allowedCampusIds;
-  const schoolScope = resource === "users"
-    ? { schoolId: ctx.schoolId, ...(ctx.activeCampusId
-      ? { OR: [{ campusId: ctx.activeCampusId }, { campusAssignments: { some: { campusId: ctx.activeCampusId } } }] }
-      : ctx.role === "SUPER_ADMIN" ? {} : { OR: [{ campusId: { in: ctx.allowedCampusIds } }, { campusAssignments: { some: { campusId: { in: ctx.allowedCampusIds } } } }] }) }
-    : resource === "teachers"
-      ? { user: { schoolId: ctx.schoolId }, OR: [{ campusId: { in: campusIds } }, { user: { campusAssignments: { some: { campusId: { in: campusIds } } } } }] }
-    : (["results", "attendance"].includes(resource) && ["STUDENT", "PARENT"].includes(ctx.role)
-      ? { campus: { schoolId: ctx.schoolId } } : campusWhere(ctx));
+  const schoolScope =
+    resource === "users"
+      ? {
+          schoolId: ctx.schoolId,
+          ...(ctx.activeCampusId
+            ? {
+                OR: [
+                  { campusId: ctx.activeCampusId },
+                  { campusAssignments: { some: { campusId: ctx.activeCampusId } } },
+                ],
+              }
+            : ctx.role === "SUPER_ADMIN"
+              ? {}
+              : {
+                  OR: [
+                    { campusId: { in: ctx.allowedCampusIds } },
+                    { campusAssignments: { some: { campusId: { in: ctx.allowedCampusIds } } } },
+                  ],
+                }),
+        }
+      : resource === "teachers"
+        ? {
+            user: { schoolId: ctx.schoolId },
+            OR: [
+              { campusId: { in: campusIds } },
+              { user: { campusAssignments: { some: { campusId: { in: campusIds } } } } },
+            ],
+          }
+        : ["results", "attendance"].includes(resource) && ["STUDENT", "PARENT"].includes(ctx.role)
+          ? { campus: { schoolId: ctx.schoolId } }
+          : campusWhere(ctx);
   return { AND: [base, schoolScope, roleWhere(resource, ctx)] };
 }
 

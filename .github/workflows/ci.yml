@@ -1,0 +1,168 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: app
+
+jobs:
+  checks:
+    name: Typecheck, lint, unit tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: app/.nvmrc
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm run test:unit
+
+  integration:
+    name: Integration (${{ matrix.name }})
+    needs: checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Database names must match the patterns the scripts enforce: edupro_<name>_test_<12 hex>.
+          - { name: campus, script: scripts/campus-integration.test.mjs, port: 31765, flag: "false", seed: true }
+          - { name: academic, script: scripts/academic-api.test.mjs, port: 31767, flag: "false", seed: false }
+          - { name: snapshot, script: scripts/grade-snapshot-integration.test.mjs, port: 0, flag: "false", seed: true }
+          - { name: tenancy, script: scripts/tenancy-integration.test.mjs, port: 31769, flag: "true", seed: true }
+    env:
+      AUTH_SECRET: ci-only-secret-ci-only-secret-0123456789
+      COOKIE_SECURE: "false"
+      MULTI_TENANT_ENABLED: ${{ matrix.flag }}
+      PGPASSWORD: postgres
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: app/.nvmrc
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - run: npm ci
+
+      - name: Create an isolated database
+        run: |
+          DB="edupro_${{ matrix.name }}_test_0123456789ab"
+          psql -h localhost -U postgres -c "CREATE DATABASE $DB"
+          URL="postgresql://postgres:postgres@localhost:5432/$DB?schema=public"
+          echo "DATABASE_URL=$URL" >> "$GITHUB_ENV"
+          # Some scripts read AUTH_SECRET from .env
+          printf 'DATABASE_URL="%s"\nAUTH_SECRET="%s"\n' "$URL" "$AUTH_SECRET" > .env
+
+      - run: npx prisma migrate deploy
+      - name: Seed demo data
+        if: matrix.seed
+        run: npx prisma db seed
+
+      # A production build avoids the slow on-demand compilation of `next dev`.
+      - name: Build and start the app
+        if: matrix.port != 0
+        run: |
+          npx next build
+          nohup npx next start -p ${{ matrix.port }} -H 127.0.0.1 > server.log 2>&1 &
+          for i in $(seq 1 60); do
+            curl -fs "http://127.0.0.1:${{ matrix.port }}/login" > /dev/null && exit 0
+            sleep 2
+          done
+          cat server.log
+          exit 1
+
+      - name: Run ${{ matrix.name }} tests
+        run: npx tsx --test ${{ matrix.script }}
+
+      - name: Upload server log
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: server-log-${{ matrix.name }}
+          path: app/server.log
+          if-no-files-found: ignore
+
+  e2e:
+    name: End-to-end (Playwright)
+    needs: checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      AUTH_SECRET: ci-only-secret-ci-only-secret-0123456789
+      COOKIE_SECURE: "false"
+      MULTI_TENANT_ENABLED: "true"
+      PGPASSWORD: postgres
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/edupro_e2e_test_0123456789ab?schema=public
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: app/.nvmrc
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - run: npm ci
+      - run: psql -h localhost -U postgres -c "CREATE DATABASE edupro_e2e_test_0123456789ab"
+      - run: npx prisma migrate deploy
+      - run: npx prisma db seed
+      - run: npx playwright install --with-deps chromium
+      - name: Build and start the app
+        run: |
+          npx next build
+          nohup npx next start -p 31770 -H 127.0.0.1 > server.log 2>&1 &
+          for i in $(seq 1 60); do
+            curl -fs "http://127.0.0.1:31770/login" > /dev/null && exit 0
+            sleep 2
+          done
+          cat server.log
+          exit 1
+      - run: npm run test:e2e
+      - name: Upload Playwright report and server log
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-artifacts
+          path: |
+            app/playwright-report
+            app/test-results
+            app/server.log
+          if-no-files-found: ignore

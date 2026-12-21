@@ -47,5 +47,8 @@ next-env.d.ts
 *.log
 *.err
 *.tsbuildinfo
+/test-results/
+/playwright-report/
+/server.log
 !.env.example
 !.env.production.example

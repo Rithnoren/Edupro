@@ -9,6 +9,8 @@
     "lint": "eslint",
     "format": "prettier --write",
     "format:check": "prettier --check",
+    "prepare": "node -e \"try{require('child_process').execSync('cd .. && husky app/.husky',{stdio:'ignore'})}catch(e){}\"",
+    "test:e2e": "playwright test",
     "test:unit": "tsx --test scripts/academic-calendar.test.mjs scripts/school-settings.test.mjs scripts/programme-grades.test.mjs scripts/grading-policy.test.mjs scripts/results-validation.test.mjs scripts/grade-snapshot.test.mjs scripts/tenancy.test.mjs",
     "db:seed": "prisma db seed",
     "db:migrate": "prisma migrate dev",
@@ -32,6 +34,7 @@
   },
   "devDependencies": {
     "@eslint/eslintrc": "^3",
+    "@playwright/test": "^1.66.1",
     "@tailwindcss/postcss": "^4",
     "@types/bcryptjs": "^2.4.6",
     "@types/node": "^20",
@@ -41,10 +44,20 @@
     "eslint": "^9",
     "eslint-config-next": "15.5.29",
     "eslint-config-prettier": "^10.2.0",
+    "husky": "^9.1.7",
+    "lint-staged": "^17.7.1",
     "prettier": "^3.10.3",
+    "prettier-plugin-tailwindcss": "^0.8.1",
     "tailwindcss": "^4",
     "tsx": "^4.23.16",
     "typescript": "^5"
+  },
+  "lint-staged": {
+    "*.{ts,tsx,mjs}": [
+      "prettier --write",
+      "eslint --max-warnings=0 --no-warn-ignored"
+    ],
+    "*.{json,css,md,yml,yaml}": "prettier --write"
   },
   "prisma": {
     "seed": "tsx prisma/seeds/seed.ts"

@@ -236,20 +236,16 @@ test("campuses outside the user's assignments cannot be selected, even with a fo
   );
 });
 
-test("a single-context user skips the selector and the cookie is kept in step", async () => {
+test("a single-context user skips the selector and a forged role in the cookie is not trusted", async () => {
   const bare = await cookie(ppAdmin);
-  const first = await get("/", bare);
-  assert.match(first.headers.get("location") ?? "", /contexts\/refresh/);
-  const refresh = await get("/api/v1/me/contexts/refresh", bare);
-  assert.equal(refresh.status, 303);
-  const header = refresh.headers.getSetCookie().find((c) => c.startsWith("edupro_context="));
-  assert.ok(header);
-  assert.equal((await get("/", `${bare}; ${header.split(";")[0]}`)).status, 200);
-  assert.doesNotMatch(await (await get("/", `${bare}; ${header.split(";")[0]}`)).text(), /Switch campus/);
-  assert.match((await get("/select-context", bare)).headers.get("location") ?? "", /contexts\/refresh/);
-  // A cookie claiming a higher role than the database grants is corrected, not trusted.
-  const stale = `${bare}; edupro_context=${await context(ppAdmin, pp, "SUPER_ADMIN")}`;
-  assert.match((await get("/", stale)).headers.get("location") ?? "", /contexts\/refresh/);
+  assert.equal((await get("/", bare)).status, 200);
+  assert.doesNotMatch(await (await get("/", bare)).text(), /Switch campus/);
+  assert.equal((await get("/select-context", bare)).headers.get("location"), "/");
+  // Middleware only sees the cookie's role; the database role still decides.
+  const forged = `${bare}; edupro_context=${await context(ppAdmin, pp, "SUPER_ADMIN")}`;
+  const denied = await get("/admin/settings", forged);
+  assert.match(denied.headers.get("location") ?? "", /denied=1/);
+  assert.equal((await get("/admin/campus-settings", forged)).status, 200);
 });
 
 test("an organization admin reaches campuses of several schools and the school follows the selection", async () => {
@@ -279,16 +275,8 @@ test("inactive campuses are shown as unavailable and cannot be entered", async (
     assert.equal(list.data.contexts.find((c) => c.campusId === sr.id).available, false);
     assert.equal((await post("/api/v1/me/contexts", cookies, { campusId: sr.id })).status, 403);
     const stale = `${cookies}; edupro_context=${await context(admin, sr)}`;
-    const redirected = await get("/", stale);
-    assert.match(redirected.headers.get("location") ?? "", /contexts\/refresh/);
-    const refresh = await get("/api/v1/me/contexts/refresh", stale);
-    const header = refresh.headers.getSetCookie().find((c) => c.startsWith("edupro_context="));
-    assert.equal(
-      (await get("/", `${cookies}; ${header.split(";")[0]}`)).status,
-      200,
-      "the only remaining campus is entered after the refresh",
-    );
-    const me = await json(await get("/api/v1/me", `${cookies}; ${header.split(";")[0]}`));
+    assert.equal((await get("/", stale)).status, 200, "the only remaining campus is entered automatically");
+    const me = await json(await get("/api/v1/me", stale));
     assert.equal(me.data.activeContext.campusId, pp.id);
   } finally {
     await prisma.campus.update({ where: { id: sr.id }, data: { active: true } });

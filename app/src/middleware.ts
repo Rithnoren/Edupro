@@ -20,7 +20,7 @@ export async function middleware(req: NextRequest) {
   }
   if (isPublic) return NextResponse.redirect(new URL("/", req.url));
 
-  // With multi-tenant mode on, the role is the one held in the selected campus (kept current by getCtx).
+  // Middleware only has the cookie's role for a coarse check; getCtx re-checks with the database role.
   const context = multiTenantEnabled()
     ? await verifyContextCookie(req.cookies.get(CONTEXT_COOKIE)?.value, session.uid)
     : null;
@@ -28,7 +28,10 @@ export async function middleware(req: NextRequest) {
     return NextResponse.redirect(new URL("/?denied=1", req.url));
   }
 
-  const res = NextResponse.next();
+  // Always overwrite: getCtx trusts this header, so a client-supplied one must never pass through.
+  const headers = new Headers(req.headers);
+  headers.set("x-pathname", pathname);
+  const res = NextResponse.next({ request: { headers } });
   res.headers.set("X-Frame-Options", "DENY");
   res.headers.set("X-Content-Type-Options", "nosniff");
   res.headers.set("Referrer-Policy", "same-origin");

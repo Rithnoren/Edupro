@@ -17,7 +17,7 @@ export default async function SelectContextPage({
   if (!session) redirect("/login");
   const { q = "", error } = await searchParams;
   const { all, available } = await userContexts(session.uid);
-  if (available.length === 1 && all.length === 1) redirect("/api/v1/me/contexts/refresh");
+  if (available.length === 1 && all.length === 1) redirect("/");
 
   const term = q.trim().toLowerCase();
   const shown = term

@@ -94,8 +94,13 @@ the campus inherits later school changes.
   selected automatically. Several contexts redirect to `/select-context`.
 - `ctx.schoolId`, `ctx.activeCampusId`, `ctx.allowedCampusIds` and `ctx.role`
   come from the selected context, so existing queries scope correctly.
-- Middleware uses the role in the signed context cookie for coarse page access.
-  Server code still re-checks the role from the database.
+- Middleware uses the role in the signed context cookie (or the session role when
+  there is none) for a coarse page check, and forwards the real path in an
+  `x-pathname` header it always overwrites. `getCtx` then re-checks that path
+  against the role from the database, so a stale or forged cookie role cannot open
+  a page. Do not redirect from a server component to a route handler to fix
+  cookies: Next's client router renders a blank page. Cookies are set only by
+  the sign-in action (single campus), the selector action and the select API.
 - The account menu gets a "Switch campus" link only when the user has more than
   one context.
 

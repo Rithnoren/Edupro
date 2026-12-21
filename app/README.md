@@ -18,26 +18,35 @@ npm run dev                   # http://localhost:3000
 
 Demo accounts (password `Password123!`):
 
-| Role | Email |
-|---|---|
-| Global admin | `admin1@sample.school` |
-| Campus admin | `pp.admin@sample.school` |
-| Teacher | `teacher1@sample.school` … |
-| Student | `student1@sample.school` … |
-| Parent | `parent1@sample.school` … |
-| Staff | `staff.pp@sample.school` |
+| Role         | Email                      |
+| ------------ | -------------------------- |
+| Global admin | `admin1@sample.school`     |
+| Campus admin | `pp.admin@sample.school`   |
+| Teacher      | `teacher1@sample.school` … |
+| Student      | `student1@sample.school` … |
+| Parent       | `parent1@sample.school` …  |
+| Staff        | `staff.pp@sample.school`   |
 
 Reset the demo data: `npm run db:reset`.
 
 ### Code style and checks
 
-- Prettier (`.prettierrc.json`, 120 columns) and `.editorconfig` define the style. The existing code was not
-  formatted with Prettier, so format only the files you create or change:
+- Prettier (`.prettierrc.json`, 120 columns, with `prettier-plugin-tailwindcss`) and `.editorconfig` define the
+  style. The existing code was not formatted with Prettier, so format only the files you create or change:
   `npm run format -- <paths>` and `npm run format:check -- <paths>`. Do not run it on the whole project
   without reviewing the diff.
+- A Git pre-commit hook (Husky, installed by `npm install` through the `prepare` script; set `HUSKY=0` to skip)
+  runs lint-staged: Prettier and ESLint on staged files, so touched files get formatted when you commit.
 - `npm run lint` (ESLint with `eslint-config-prettier`) and `npm run typecheck` cover the whole project.
 - `npm run test:unit` runs the suites that need no database or server. Integration suites need a dedicated
   database (see Multi-tenant mode).
+- `npm run test:e2e` runs Playwright (`e2e/`). It needs a seeded isolated database and the app running with
+  `MULTI_TENANT_ENABLED=true`, by default at `http://127.0.0.1:31770` (`E2E_BASE_URL` overrides). First run:
+  `npx playwright install chromium`. A fresh `next dev` compiles pages on demand and can take over a minute
+  per page, so open the pages once first or use a production build.
+- GitHub Actions (`.github/workflows/ci.yml`) runs typecheck, lint, unit tests, the four integration suites and
+  the e2e suite against a Postgres service on every pull request and push to `main`. Dependabot
+  (`.github/dependabot.yml`) opens weekly update pull requests and skips major Prisma and Next.js upgrades.
 
 ### Multi-tenant mode
 
@@ -48,7 +57,7 @@ with the variable unset, nothing changes for existing users.
 - After sign-in, a user with one available campus goes straight to the app. A user
   with several (an administrator of a school with two campuses, an organization
   administrator, a parent with children on different campuses) first sees
-  `/select-context`, and can return to it with *Switch campus* in the account
+  `/select-context`, and can return to it with _Switch campus_ in the account
   menu. Pages then show the chosen campus, school and role.
 - Access comes from `RoleAssignment` rows (organization, school or campus scope).
   Users without assignments fall back to their legacy role and campus. The
@@ -79,10 +88,10 @@ suites with the flag unset.
 The school has one set of settings; the settings screens have no campus overrides
 or locks. Campus overrides of operational settings exist only in the versioned
 settings API (see Multi-tenant mode).
-*School Settings* holds the theme, logos, languages, time zone and login message;
-*School Profile* holds the contact details of the school's campus; *Key Academic
-Functions* enables programmes and sets their grade ranges; *Curricula & Grading*
-holds grade boundaries; *Grades & Levels* maps the year groups. Instruction
+_School Settings_ holds the theme, logos, languages, time zone and login message;
+_School Profile_ holds the contact details of the school's campus; _Key Academic
+Functions_ enables programmes and sets their grade ranges; _Curricula & Grading_
+holds grade boundaries; _Grades & Levels_ maps the year groups. Instruction
 language and time zone are saved preferences: they do not translate the app or
 automatically convert dates. A started year locks the affected programme ranges;
 changing them requires an audited correction. Changes cannot exclude linked grades.
@@ -341,23 +350,23 @@ The old `/list/...` addresses redirect to the new ones (for example `/list/teach
 
 ### Where do I edit...?
 
-| I want to change | Open |
-|---|---|
-| Columns, sorting or search of one list (e.g. teachers) | `src/app/(app)/teachers/definition.tsx` |
-| Add/edit form fields of one entity | the same `definition.tsx` (`fields`) |
-| Save/delete rules and database writes of one entity | the same `definition.tsx` (`create`, `update`, `remove`) |
-| Who can open or edit an entity, and what each role sees | `src/app/(app)/teachers/access.ts` |
-| The single teacher / student page | `src/app/(app)/teachers/[id]/page.tsx`, `students/[id]/page.tsx` |
-| How **every** list looks (table, buttons, paging) | `src/shared/ResourceList.tsx` |
-| How **every** add/edit form looks | `src/shared/ResourceForm.tsx` |
-| Dashboard | `src/app/(app)/page.tsx` |
-| Sidebar menu | `src/app/(app)/layout.tsx` |
-| School settings overview and navigation | `src/app/(app)/admin/settings/page.tsx`, `src/app/(app)/admin/settings/menu.ts` |
-| School settings form | `src/app/(app)/admin/settings/school/page.tsx` |
-| Curricula, finance | `src/app/(app)/admin/<name>/page.tsx` |
-| Login page | `src/app/login/page.tsx` |
-| Colours and fonts | `src/app/globals.css` |
-| Database tables | `prisma/schema.prisma` (then `npm run db:migrate`) |
+| I want to change                                        | Open                                                                            |
+| ------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| Columns, sorting or search of one list (e.g. teachers)  | `src/app/(app)/teachers/definition.tsx`                                         |
+| Add/edit form fields of one entity                      | the same `definition.tsx` (`fields`)                                            |
+| Save/delete rules and database writes of one entity     | the same `definition.tsx` (`create`, `update`, `remove`)                        |
+| Who can open or edit an entity, and what each role sees | `src/app/(app)/teachers/access.ts`                                              |
+| The single teacher / student page                       | `src/app/(app)/teachers/[id]/page.tsx`, `students/[id]/page.tsx`                |
+| How **every** list looks (table, buttons, paging)       | `src/shared/ResourceList.tsx`                                                   |
+| How **every** add/edit form looks                       | `src/shared/ResourceForm.tsx`                                                   |
+| Dashboard                                               | `src/app/(app)/page.tsx`                                                        |
+| Sidebar menu                                            | `src/app/(app)/layout.tsx`                                                      |
+| School settings overview and navigation                 | `src/app/(app)/admin/settings/page.tsx`, `src/app/(app)/admin/settings/menu.ts` |
+| School settings form                                    | `src/app/(app)/admin/settings/school/page.tsx`                                  |
+| Curricula, finance                                      | `src/app/(app)/admin/<name>/page.tsx`                                           |
+| Login page                                              | `src/app/login/page.tsx`                                                        |
+| Colours and fonts                                       | `src/app/globals.css`                                                           |
+| Database tables                                         | `prisma/schema.prisma` (then `npm run db:migrate`)                              |
 
 ### Adding a new list entity
 
@@ -370,25 +379,25 @@ The old `/list/...` addresses redirect to the new ones (for example `/list/teach
 
 - **Authentication** – email + bcrypt password, signed JWT in an HttpOnly cookie ([`src/lib/auth/session.ts`](src/lib/auth/session.ts)), login rate-limiting, 8h sessions.
 - **Middleware** ([`src/middleware.ts`](src/middleware.ts)) – verifies the session on every request, enforces role-based route access ([`src/lib/auth/permissions.ts`](src/lib/auth/permissions.ts)), adds security headers.
-- **One school, one campus** – `School` → `Campus`. The app uses the school's first active campus; every record keeps its `campusId`, so multiple campuses can be added later. Other existing campus rows stay in the database but are hidden. Use *School Profile* for the contact details and *Grades & Levels* to manage the year groups. Only global admins create or manage global and campus admins. Existing sessions are signed out when their account is disabled or its role changes.
+- **One school, one campus** – `School` → `Campus`. The app uses the school's first active campus; every record keeps its `campusId`, so multiple campuses can be added later. Other existing campus rows stay in the database but are hidden. Use _School Profile_ for the contact details and _Grades & Levels_ to manage the year groups. Only global admins create or manage global and campus admins. Existing sessions are signed out when their account is disabled or its role changes.
 - **Data boundaries** – students, classes, subjects, teaching activities, attendance, results and transactions belong to the campus. Academic years are school-wide or programme-specific. Curricula, programme settings and grading boundaries are school-wide. Database foreign keys do not enforce every cross-table campus consistency rule, so imports and direct database edits must preserve these boundaries.- **Student archival** – administrators can archive and restore students from the Students list. Archiving preserves their student record, results, attendance and transfer history, removes them from active rosters and disables their login; linked parents retain access to history. Restoring returns the student to their previous login-enabled state. Database restrictions prevent indirect deletion of student history through account, student or assessment deletion, but authorised users can still directly delete individual result and attendance records.
 - **Data access rules** – [`src/lib/auth/context.ts`](src/lib/auth/context.ts) combines the campus filter with the role filter (teachers see what they teach, students their own class, parents their children). The per-entity role rules are in each entity's `access.ts`. Always build queries with `scoped()` so filters cannot be overridden.
 - **Configurable school** – school configuration includes colours, currency, terms, school day and module toggles; colours are applied as CSS variables. These settings are not currently editable on the school information page.
-- **School information and branding** – super admins can save contact details, IB code, session and language preferences, a login message, and separate school, navigation and print logos under *School Settings → Name, Address & Logo*. PNG, JPEG and GIF uploads are stored in PostgreSQL (maximum 200 KB each); include the database in backups. The print logo is stored for future reports. Session, language, grammar and time zone preferences do not generate calendars, translate or check text, or automatically convert existing dates. Users select their school at sign-in; school names and enabled login messages are publicly visible.
-- **Curricula** – `Curriculum` → `Programme` (IB: PYP/MYP/DP; Cambridge: Primary/Lower Secondary/IGCSE/A Level) → `GradeBoundary`. Classes are linked to a programme, and result percentages are converted to the programme's grade (IB 1–7, Cambridge A*–U / 0–6). Boundaries are editable under *Curricula & Grading*.
+- **School information and branding** – super admins can save contact details, IB code, session and language preferences, a login message, and separate school, navigation and print logos under _School Settings → Name, Address & Logo_. PNG, JPEG and GIF uploads are stored in PostgreSQL (maximum 200 KB each); include the database in backups. The print logo is stored for future reports. Session, language, grammar and time zone preferences do not generate calendars, translate or check text, or automatically convert existing dates. Users select their school at sign-in; school names and enabled login messages are publicly visible.
+- **Curricula** – `Curriculum` → `Programme` (IB: PYP/MYP/DP; Cambridge: Primary/Lower Secondary/IGCSE/A Level) → `GradeBoundary`. Classes are linked to a programme, and result percentages are converted to the programme's grade (IB 1–7, Cambridge A*–U / 0–6). Boundaries are editable under _Curricula & Grading_.
 - **Key Academic Functions** – school-wide administrators configure programme names, grade ranges and activation. An unavailable programme prevents new academic setup, while existing teaching and historical records remain available. An inactive parent curriculum prevents new setup. Programme changes are audited.
 - **Result grade snapshots** – new results and first-time task grades retain the school's grading scale. Score corrections use the saved scale; changing a snapshotted result's assessment or student captures the new scale. Older results without snapshots continue to use the school scale when available.
 - **Generic CRUD** – each entity folder holds its own `definition.tsx` and `access.ts`; [`src/shared/`](src/shared) is the engine that renders the lists and forms and saves the data. Submitted foreign keys are re-validated against campus and role.
 
 ## Scripts
 
-| Command | Purpose |
-|---|---|
-| `npm run dev` / `build` / `start` | Next.js |
-| `npm run typecheck` / `lint` | TypeScript and ESLint |
-| `npm run db:migrate` / `db:seed` / `db:reset` | Prisma |
-| `node scripts/smoke.mjs` | Role route access test against a running server (`BASE` env var, default `http://localhost:3100`) |
-| `node scripts/scope-check.mjs` | Counts the rows each role sees on the main lists (`BASE` default `http://localhost:3000`) |
+| Command                                       | Purpose                                                                                           |
+| --------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `npm run dev` / `build` / `start`             | Next.js                                                                                           |
+| `npm run typecheck` / `lint`                  | TypeScript and ESLint                                                                             |
+| `npm run db:migrate` / `db:seed` / `db:reset` | Prisma                                                                                            |
+| `node scripts/smoke.mjs`                      | Role route access test against a running server (`BASE` env var, default `http://localhost:3100`) |
+| `node scripts/scope-check.mjs`                | Counts the rows each role sees on the main lists (`BASE` default `http://localhost:3000`)         |
 
 Type-checking excludes the production `.next` directory so its potentially older
 generated route types do not conflict with the development preview's types.
@@ -403,6 +412,7 @@ docker compose -f docker-compose.prod.yml --env-file .env.production up -d --bui
 This starts PostgreSQL, runs migrations and a one-time bootstrap (school, one campus, grades 1-12, IB and Cambridge curricula, and your super admin; **no demo data**), then serves the app on port 3000. Health check: `/api/health`.
 
 Before going live:
+
 - Put a TLS reverse proxy (Caddy, nginx or a cloud load balancer) in front of port 3000. Session cookies are `Secure`, so login only works over HTTPS (`COOKIE_SECURE=false` is for plain-HTTP testing only).
 - Do not run `npx prisma db seed` in production; it creates demo accounts with a known password.
 - Back up the `edupro-data` volume (for example `pg_dump` on a schedule).
