@@ -30,6 +30,11 @@ enum Day {
   FRIDAY
 }
 
+enum LevelTerm {
+  GRADE
+  YEAR
+}
+
 enum TxType {
   INCOME
   EXPENSE
@@ -258,6 +263,8 @@ model Programme {
   active       Boolean         @default(true)
   gradeFrom    Int
   gradeTo      Int
+  // What this programme calls its levels, e.g. Cambridge "Year 7", IB "Grade 7"
+  levelTerm    LevelTerm       @default(GRADE)
   boundaries   GradeBoundary[]
   classes      Class[]
   subjects     Subject[]

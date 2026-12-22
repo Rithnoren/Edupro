@@ -28,27 +28,39 @@ inside this app.
 
 ## Programmes offered
 
-The owner selected all of these on 2026-12-22. Grade ranges are the catalogue
-defaults (grades -2 to 0 are early years) and still need confirming.
+Selected by the owner on 2026-12-22. All ranges are starting values the school can
+change. Grades -2 to 0 are Nursery, Pre-K and Kindergarten.
 
-| Programme | Grades | In the catalogue |
+| Programme | Levels | Shown as |
 | --- | --- | --- |
-| Early Years | -2 to 0 | Two entries; choose one |
-| IB PYP | 1 to 5 | Yes |
-| IB MYP | 6 to 10 | Yes |
-| IB DP | 11 to 12 | Yes |
-| Cambridge Primary | 1 to 6 | Yes |
-| Cambridge Lower Secondary | 7 to 9 | Yes |
-| Cambridge IGCSE | 10 to 11 | Yes |
-| Cambridge AS and A Level | 12 | Yes; usually a two-year course |
-| National curriculum | To be defined | No |
+| Early Years Programme | -2 to 0 | Level names |
+| Early Years International Curriculum | -2 to 0 | Level names |
+| IB PYP | 1 to 5 | Grade |
+| IB MYP | 6 to 10 | Grade |
+| IB DP | 11 to 12 | Grade |
+| Cambridge Primary | 1 to 6 | Year |
+| Cambridge Lower Secondary | 7 to 9 | Year |
+| Cambridge IGCSE | 10 to 11 | Year |
+| Cambridge AS and A Level | 12 to 13 | Year |
+| National Primary | 1 to 6 | Grade |
+| National Middle | 7 to 9 | Grade |
+| National High | 10 to 12 | Grade |
+
+Open:
+
+- National curriculum: the country and grading method (needed for step 1.4).
+- "Year 7" and "Grade 7" are stored as the same level. Cambridge Year 7 is
+  usually the age of Grade 6; confirm before people are added.
+- The current screens still show level names such as "Grade 7" for Cambridge.
+  The setup API returns "Year 7".
 
 ## Where we are (checked 2026-12-22)
 
-- Setup API built: school profile and academic calendar (see the README).
+- Setup API built: school profile, academic calendar, programmes and levels (see
+  the README).
 - Passed: typecheck, lint, 32 unit tests, the setup, campus, academic,
-  grade-snapshot, offering, multi-tenant and browser suites, a production build
-  and the production image build.
+  grade-snapshot, offering, multi-tenant and browser suites and a production
+  build.
 - Work is on branch `multi-tenant-phase0`. There is no Git remote, so CI does
   not run and the only copy is on this machine.
 
@@ -113,7 +125,7 @@ Open:
 
 - `Result` has no index beyond its key, and `Attendance` has none by student.
 - Money and scores are floating point.
-- Curriculum and programme changes are not audited (phase 1.2).
+- Curriculum changes made on the Curricula screen are not audited.
 
 ### Operations (phase 6)
 
@@ -142,8 +154,8 @@ Only a system administrator account is needed. Every step has an API under
 | Step | Delivers | Status |
 | --- | --- | --- |
 | 1.1 | School profile; academic years and terms | Done |
-| 1.2 | Programmes and grade levels, including the national curriculum | Next |
-| 1.3 | Subject groups, subjects and levels | |
+| 1.2 | Programmes and grade levels, including the national curriculum | Done |
+| 1.3 | Subject groups, subjects and levels | Next |
 | 1.4 | Grading types and scales for each programme | |
 | 1.5 | Report structure and a readiness check | |
 

@@ -219,6 +219,74 @@ test("another school's calendar cannot be seen or changed", async () => {
   assert.equal((await prisma.academicYear.findUniqueOrThrow({ where: { id: otherYear.id } })).name, "Other year");
 });
 
+const programmePath = "/api/v1/setup/programmes";
+const programmeCommand = (body) => call(programmePath, { cookie: adminCookie, method: "POST", body });
+const curricula = async () => (await call(programmePath, { cookie: adminCookie })).data.curricula;
+const find = async (curriculumCode, code) =>
+  (await curricula()).find((group) => group.code === curriculumCode).programmes.find((item) => item.code === code);
+const labels = (programme) => programme.levels.map((level) => level.label);
+const save = (curriculumCode, programmeCode, extra = {}) =>
+  programmeCommand({ action: "save-programme", curriculumCode, programmeCode, active: true, ...extra });
+
+test("the catalogue offers each programme with its own level names", async () => {
+  assert.equal((await call(programmePath)).status, 401);
+  assert.equal((await call(programmePath, { cookie: teacherCookie })).status, 403);
+  assert.deepEqual(labels(await find("CAMBRIDGE", "A_LEVEL")), ["Year 12", "Year 13"]);
+  assert.deepEqual(labels(await find("IB", "DP")), ["Grade 11", "Grade 12"]);
+  for (const code of ["EARLY_YEARS", "EYIC"]) {
+    assert.deepEqual(labels(await find("EARLY_YEARS", code)), ["Nursery", "Pre-K", "Kindergarten"]);
+  }
+  const national = (await curricula()).find((group) => group.code === "NATIONAL").programmes;
+  assert.deepEqual(national.map((item) => [item.code, item.gradeFrom, item.gradeTo, item.offered]).sort(), [
+    ["HIGH_SCHOOL", 10, 12, false],
+    ["MIDDLE_SCHOOL", 7, 9, false],
+    ["PRIMARY_SCHOOL", 1, 6, false],
+  ]);
+});
+
+test("offering a programme creates its levels and keeps the school's choices", async () => {
+  assert.equal((await save("CAMBRIDGE", "A_LEVEL")).status, 201);
+  assert.equal((await save("NATIONAL", "PRIMARY_SCHOOL")).status, 201);
+  const aLevel = await find("CAMBRIDGE", "A_LEVEL");
+  assert.deepEqual(
+    [aLevel.offered, aLevel.levelTerm, aLevel.levels.every((level) => level.exists)],
+    [true, "YEAR", true],
+  );
+  const levels = await prisma.grade.findMany({ where: { campus: { schoolId: school.id } }, orderBy: { level: "asc" } });
+  assert.deepEqual(
+    levels.map((grade) => grade.level),
+    [1, 2, 3, 4, 5, 6, 12, 13],
+  );
+
+  assert.equal((await save("NATIONAL", "PRIMARY_SCHOOL", { levelTerm: "YEAR" })).status, 200);
+  assert.equal(labels(await find("NATIONAL", "PRIMARY_SCHOOL"))[0], "Year 1");
+
+  assert.equal((await programmeCommand({ action: "save-level", level: 0, name: "Reception" })).status, 200);
+  assert.equal((await save("EARLY_YEARS", "EYIC")).status, 201);
+  assert.deepEqual(labels(await find("EARLY_YEARS", "EYIC")), ["Nursery", "Pre-K", "Reception"]);
+
+  const other = await prisma.programme.findUniqueOrThrow({ where: { id: otherProgramme.id } });
+  assert.deepEqual([other.levelTerm, other.gradeTo], ["GRADE", 5]);
+});
+
+test("programme changes are validated and locked once a year has started", async () => {
+  assert.equal((await save("IB", "UNKNOWN")).status, 404);
+  assert.equal((await save("IB", "PYP", { gradeFrom: 1 })).status, 400);
+  assert.equal((await save("IB", "PYP", { gradeFrom: 5, gradeTo: 1 })).status, 400);
+  assert.equal((await save("IB", "PYP", { levelTerm: "FORM" })).status, 400);
+  assert.equal((await save("IB", "PYP")).status, 201);
+
+  const change = { gradeFrom: 1, gradeTo: 6 };
+  assert.equal((await save("IB", "PYP", change)).status, 409);
+  assert.equal((await save("IB", "PYP", { ...change, correctionReason: "The school adds a sixth year" })).status, 200);
+  assert.equal((await find("IB", "PYP")).gradeTo, 6);
+
+  assert.equal((await programmeCommand({ action: "set-curriculum", curriculumCode: "IB", active: false })).status, 200);
+  assert.equal((await find("IB", "PYP")).offered, false);
+  assert.equal((await save("IB", "MYP")).status, 409);
+  assert.equal((await programmeCommand({ action: "set-curriculum", curriculumCode: "IB", active: true })).status, 200);
+});
+
 test("the calendar screen still saves through the same rules", async () => {
   const values = { name: "2032-2033", startDate: "2032-08-01", endDate: "2033-06-30" };
   assert.equal((await submitForm("create_year", values)).get("saved"), "1");

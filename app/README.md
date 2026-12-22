@@ -166,6 +166,23 @@ Dates are `YYYY-MM-DD`. After a year starts, changing its dates or terms also
 needs `correctionReason` (10–500 characters). The calendar screen and this API
 share `src/lib/setup/calendar.ts`, so the rules are the same.
 
+| Request                         | Body                                                                                                  |
+| ------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `GET /api/v1/setup/programmes`  | Returns every catalogue and school programme with `offered`, range, `levelTerm` and labelled `levels` |
+| `POST /api/v1/setup/programmes` | One `action`, below                                                                                   |
+
+| `action`         | Fields                                                                                                                                                     |
+| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `save-programme` | `curriculumCode`, `programmeCode`, `active`; optional `name`, `shortName`, `gradeFrom` with `gradeTo`, `levelTerm` (`GRADE` or `YEAR`), `correctionReason` |
+| `set-curriculum` | `curriculumCode`, `active`                                                                                                                                 |
+| `save-level`     | `level` (-2 to 13), `name`                                                                                                                                 |
+
+Saving an active programme adds any missing level in its range, up to 13.
+Cambridge and Edexcel count in years by default, other curricula in grades. A
+level the school has renamed, such as "Reception", keeps that name everywhere.
+The Key Academic Functions screen and this API share
+`src/lib/setup/programmes.ts`.
+
 The integration test `scripts/setup-api.test.mjs` needs a database named
 `edupro_setup_test_<12 hex>` and a server on port 31773.
 
