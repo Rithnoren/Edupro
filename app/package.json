@@ -11,7 +11,7 @@
     "format:check": "prettier --check",
     "prepare": "node -e \"try{require('child_process').execSync('cd .. && husky app/.husky',{stdio:'ignore'})}catch(e){}\"",
     "test:e2e": "playwright test",
-    "test:unit": "tsx --test scripts/academic-calendar.test.mjs scripts/school-settings.test.mjs scripts/programme-grades.test.mjs scripts/grading-policy.test.mjs scripts/results-validation.test.mjs scripts/grade-snapshot.test.mjs scripts/tenancy.test.mjs",
+    "test:unit": "tsx --test scripts/academic-calendar.test.mjs scripts/school-settings.test.mjs scripts/programme-grades.test.mjs scripts/grading-policy.test.mjs scripts/results-validation.test.mjs scripts/grade-snapshot.test.mjs scripts/tenancy.test.mjs scripts/campus-offering.test.mjs",
     "db:seed": "prisma db seed",
     "db:migrate": "prisma migrate dev",
     "db:reset": "prisma migrate reset --force",

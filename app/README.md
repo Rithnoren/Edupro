@@ -44,7 +44,7 @@ Reset the demo data: `npm run db:reset`.
   `MULTI_TENANT_ENABLED=true`, by default at `http://127.0.0.1:31770` (`E2E_BASE_URL` overrides). First run:
   `npx playwright install chromium`. A fresh `next dev` compiles pages on demand and can take over a minute
   per page, so open the pages once first or use a production build.
-- GitHub Actions (`.github/workflows/ci.yml`) runs typecheck, lint, unit tests, the four integration suites and
+- GitHub Actions (`.github/workflows/ci.yml`) runs typecheck, lint, unit tests, the integration suites and
   the e2e suite against a Postgres service on every pull request and push to `main`. Dependabot
   (`.github/dependabot.yml`) opens weekly update pull requests and skips major Prisma and Next.js upgrades.
 
@@ -60,21 +60,26 @@ with the variable unset, nothing changes for existing users.
   `/select-context`, and can return to it with _Switch campus_ in the account
   menu. Pages then show the chosen campus, school and role.
 - Access comes from `RoleAssignment` rows (organization, school or campus scope).
-  Users without assignments fall back to their legacy role and campus. The
+  Users who have never had an assignment fall back to their legacy role and campus.
+  Once managed, revoking or deleting all assignments never restores legacy
+  access. Guardian links independently grant parent access to linked children's
+  campuses in the same school. Disabling the account blocks all contexts. The
   selected campus is checked on every request; a client-supplied id is never
   trusted.
+- The multi-tenant login page is generic, including direct school links. With
+  multi-tenant mode off, the existing school selector and branding remain public.
 - Versioned API: `GET /api/v1/me`, `GET`/`POST /api/v1/me/contexts`,
   `GET`/`POST /api/v1/settings`. Settings resolve campus override, then school
   default, then system default. Branding, entitlements and grading are owned by
   the school and rejected as campus overrides. See
   [multi-tenant-architecture.md](docs/multi-tenant-architecture.md).
 - Not included yet: administration screens for organizations, schools and
-  campuses, an "all campuses" view, campus programme offerings, and moving the
+  campuses, an "all campuses" view, a campus programme offering screen, and moving the
   existing settings screens onto the override resolver.
 
-The migration `20261221090000_multi_tenant_foundation` adds tables and triggers
-only; apply it with `npx prisma migrate deploy` (or `npm run db:migrate`) before
-running this version, because the generated client reads the new columns.
+Apply pending migrations with `npx prisma migrate deploy` before running this
+version, because the generated client reads the new columns. Do not apply a
+migration to a shared database without approval and a backup.
 
 Tests (use dedicated databases, as the scripts enforce): unit tests run with
 `npx tsx --test scripts/tenancy.test.mjs`. The integration suite
@@ -82,6 +87,29 @@ Tests (use dedicated databases, as the scripts enforce): unit tests run with
 `edupro_tenancy_test_<12 hex>` and a dev server started with
 `MULTI_TENANT_ENABLED=true` on port 31769 against that database. Run the other
 suites with the flag unset.
+
+### Campus programme offerings
+
+The academic API supports `set-campus-programme` and `clear-campus-programme`
+with `campusId`, `programmeId` and `academicYearId`. Set also takes `active`,
+`gradeFrom` and `gradeTo`; use null for both bounds to inherit the school range.
+Campus administrators can change only their permitted campuses. Catalog results
+include `campusOfferings` for individual years and `offeringProgrammes` so that
+disabled programmes remain identifiable. `campusProgrammes` describes the
+effective current year, or the school default if no current year is selected.
+
+School defaults propagate until the year ends; campus overrides can switch a
+programme off or narrow the range. Completed-year offerings are locked at the
+end of the academic year's UTC end date, including if its dates are later
+extended. Conflicting year enrollments or teaching sections prevent a
+restrictive change. For years already completed before migration, the school
+defaults are estimates, marked `historicalEstimate`, not reconstructed history.
+There is no offering management screen yet. Legacy classes, subjects and grade
+mappings remain year-independent; enrollment and section commands enforce the
+year-specific offering.
+
+The integration test `scripts/campus-offerings.test.mjs` requires a dedicated
+`edupro_offering_test_<12 hex>` database and a server on port 31771.
 
 ### School settings
 
@@ -96,9 +124,8 @@ language and time zone are saved preferences: they do not translate the app or
 automatically convert dates. A started year locks the affected programme ranges;
 changing them requires an audited correction. Changes cannot exclude linked grades.
 
-The single campus is the first active campus of the school (oldest first). Other
-campus rows that already exist in the database are kept but hidden and are not
-reachable from the app.
+With multi-tenant mode off, the campus is the first active campus of the school
+(oldest first); other campus rows remain hidden.
 
 ### Academic calendar
 
@@ -259,9 +286,8 @@ remains managed by an administrator.
 ### School theme
 
 Global Admins choose the school theme under School Settings → Appearance. The
-selection applies to every user in that school. On the login
-page, the school's theme appears once the school is selected; when no school is
-selected, the Classic theme is shown.
+selection applies to every user in that school. On the login page, the school's
+theme appears once the school is selected only when multi-tenant mode is off.
 
 ### Browser database administration
 
@@ -383,7 +409,7 @@ The old `/list/...` addresses redirect to the new ones (for example `/list/teach
 - **Data boundaries** – students, classes, subjects, teaching activities, attendance, results and transactions belong to the campus. Academic years are school-wide or programme-specific. Curricula, programme settings and grading boundaries are school-wide. Database foreign keys do not enforce every cross-table campus consistency rule, so imports and direct database edits must preserve these boundaries.- **Student archival** – administrators can archive and restore students from the Students list. Archiving preserves their student record, results, attendance and transfer history, removes them from active rosters and disables their login; linked parents retain access to history. Restoring returns the student to their previous login-enabled state. Database restrictions prevent indirect deletion of student history through account, student or assessment deletion, but authorised users can still directly delete individual result and attendance records.
 - **Data access rules** – [`src/lib/auth/context.ts`](src/lib/auth/context.ts) combines the campus filter with the role filter (teachers see what they teach, students their own class, parents their children). The per-entity role rules are in each entity's `access.ts`. Always build queries with `scoped()` so filters cannot be overridden.
 - **Configurable school** – school configuration includes colours, currency, terms, school day and module toggles; colours are applied as CSS variables. These settings are not currently editable on the school information page.
-- **School information and branding** – super admins can save contact details, IB code, session and language preferences, a login message, and separate school, navigation and print logos under _School Settings → Name, Address & Logo_. PNG, JPEG and GIF uploads are stored in PostgreSQL (maximum 200 KB each); include the database in backups. The print logo is stored for future reports. Session, language, grammar and time zone preferences do not generate calendars, translate or check text, or automatically convert existing dates. Users select their school at sign-in; school names and enabled login messages are publicly visible.
+- **School information and branding** – super admins can save contact details, IB code, session and language preferences, a login message, and separate school, navigation and print logos under _School Settings → Name, Address & Logo_. PNG, JPEG and GIF uploads are stored in PostgreSQL (maximum 200 KB each); include the database in backups. The print logo is stored for future reports. Session, language, grammar and time zone preferences do not generate calendars, translate or check text, or automatically convert existing dates. School names and enabled login messages are public at sign-in only when multi-tenant mode is off.
 - **Curricula** – `Curriculum` → `Programme` (IB: PYP/MYP/DP; Cambridge: Primary/Lower Secondary/IGCSE/A Level) → `GradeBoundary`. Classes are linked to a programme, and result percentages are converted to the programme's grade (IB 1–7, Cambridge A*–U / 0–6). Boundaries are editable under _Curricula & Grading_.
 - **Key Academic Functions** – school-wide administrators configure programme names, grade ranges and activation. An unavailable programme prevents new academic setup, while existing teaching and historical records remain available. An inactive parent curriculum prevents new setup. Programme changes are audited.
 - **Result grade snapshots** – new results and first-time task grades retain the school's grading scale. Score corrections use the saved scale; changing a snapshotted result's assessment or student captures the new scale. Older results without snapshots continue to use the school scale when available.

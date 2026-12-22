@@ -15,14 +15,15 @@ description: Guidance for designing and implementing multi-organization, multi-s
 
 ## Current state (verify before relying on it)
 - Hierarchy is `Organization -> School -> Campus` (migration `20261221090000_multi_tenant_foundation`). `School.organizationId` is nullable in Prisma but a trigger always fills it.
-- `RoleAssignment` (ORGANIZATION/SCHOOL/CAMPUS scope, legacy `Role` enum) grants access; users without assignments fall back to `User.role`/`campusId`/`UserCampus`. Guardians reach their children's campuses.
+- `RoleAssignment` (ORGANIZATION/SCHOOL/CAMPUS scope, legacy `Role` enum) grants access. Only users never managed by assignments fall back to `User.role`/`campusId`/`UserCampus`; a database-maintained `User.managedRoleAssignments` marker survives revocation and deletion. Guardians independently reach their linked children's campuses in the same school.
 - `MULTI_TENANT_ENABLED` unset: `getCtx()` resolves the school's first active campus (unchanged). `true`: it resolves campus, school and role from the signed `edupro_context` cookie, revalidated against the database; several contexts redirect to `/select-context`; middleware forwards `x-pathname` and `getCtx` re-checks page access with the database role. Never redirect from a server component to a route handler (blank page in Next's client router); set cookies only in server actions and route handlers that are the direct target of a request.
 - Code: `src/lib/tenancy/*` (contexts, loader, cookie, select, http), `src/lib/settings/*` (registry + service), `src/app/select-context`, `src/app/api/v1/{me,settings}`.
 - Settings: registry-defined; campus overrides live in `Campus.settings.overrides`; branding, entitlements and grading are locked at school level. Only the API reads/writes overrides; existing settings screens do not.
 - Student, Teacher, Parent, Grade, Class, Subject and most operational rows are still keyed by `campusId`; identity is not tenant-level yet.
 - `StudentYearEnrollment` has a single `programmeId`.
 - Early years use negative/zero grade levels (`early-years-grades.ts`); code `EYIC` is used for IEYC.
-- Not built yet: organization/school/campus admin screens, "all campuses" view, campus programme offerings, pagination/index review, idempotency keys, row-level security, load test.
+- Campus programme offerings are managed through the academic API per academic year; no offering management screen exists. School defaults are captured until year-end, and completed years are locked; pre-migration historical defaults are estimates.
+- Not built yet: organization/school/campus admin screens, "all campuses" view, campus-specific academic calendars, pagination/index review, idempotency keys, row-level security, load test.
 - Test commands: `npm run test:unit` for the database-free suites; others run with `npx tsx --test scripts/<file>` (plain `node --test` fails on TypeScript parameter properties). Dedicated databases are required; tenancy integration needs a flag-on dev server on port 31769.
 - Style: Prettier is configured but the existing code is not Prettier-formatted. Format only files you create or change (`npm run format -- <paths>`); never mass-format. A Husky + lint-staged pre-commit hook formats and lints staged files. `npm run lint` and `npm run typecheck` must pass.
 - Browser tests: `npm run test:e2e` (Playwright, `e2e/`) needs a seeded isolated DB and a flag-on server on port 31770. CI (`.github/workflows/ci.yml`) runs everything with production builds; a cold `next dev` can take 60+ seconds per page and causes timeouts and DB pool errors, so warm pages up and rerun before suspecting code.
@@ -47,6 +48,7 @@ description: Guidance for designing and implementing multi-organization, multi-s
 7. Update `app/README.md` and `app/docs/database-design.md` when behaviour or schema changes.
 
 ## Scope: backend first, current UI unchanged
+- Exception approved by the owner on 2026-12-22: new admin/identity UI. Its capabilities and permitted roles are still to be confirmed; see the `edupro-dev` skill.
 - The owner builds the new UI/UX later. Do not change existing pages, routes, layout or visible behaviour in this scope; they must keep working exactly as today. The only new UI is one tenant/context selection screen (organization, school, campus) shown only when the user has access to more than one context. Verify the app end to end for every role after each phase.
 - Keep `getCtx`/`scoped`/`campusWhere` signatures and the current role names. Change internals only, and map the old role + campus into the new scoped model in one place.
 - Default context stays the single first active campus. Multi-tenant resolution is added behind a flag (suggested `MULTI_TENANT_ENABLED`, off by default).

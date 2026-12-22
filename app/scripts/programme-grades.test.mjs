@@ -22,7 +22,15 @@ function transaction({ existingClass = null, campus = { id: "campus" }, gradeLev
     campus: { findFirst: async () => campus },
     school: { findUniqueOrThrow: async () => ({ settings: {} }) },
     $queryRaw: async () => [],
-    programme: { findFirst: async () => ({ id: "programme", active: true, gradeFrom: 1, gradeTo: 2 }) },
+    programme: {
+      findFirst: async () => ({
+        id: "programme",
+        active: true,
+        gradeFrom: 1,
+        gradeTo: 2,
+        curriculum: { active: true },
+      }),
+    },
     grade: { findMany: async () => [{ id: "grade-1", level: gradeLevel }] },
     studentYearEnrollment: { findFirst: async () => null },
     sectionGrade: { findFirst: async () => null },
@@ -51,12 +59,17 @@ test("saving campus selections checks access and persists only campus mappings",
 
   const tx = transaction();
   await setProgrammeGrades(tx, ctx, command);
-  assert.deepEqual(tx.changes.map(([action]) => action), ["delete", "create", "audit"]);
-  assert.deepEqual(tx.changes[1][1].data, [{
-    programmeId: "programme",
-    campusId: "campus",
-    gradeId: "grade-1",
-  }]);
+  assert.deepEqual(
+    tx.changes.map(([action]) => action),
+    ["delete", "create", "audit"],
+  );
+  assert.deepEqual(tx.changes[1][1].data, [
+    {
+      programmeId: "programme",
+      campusId: "campus",
+      gradeId: "grade-1",
+    },
+  ]);
 });
 
 test("saving a grade outside the school programme range changes nothing", async () => {

@@ -1,6 +1,7 @@
 import { before, after, test } from "node:test";
 import assert from "node:assert/strict";
 import { PrismaClient } from "@prisma/client";
+import bcrypt from "bcryptjs";
 import { SignJWT } from "jose";
 import fs from "node:fs";
 
@@ -127,8 +128,18 @@ test("schools created without an organization get their own and audit rows inher
 });
 
 test("the database rejects inconsistent role assignments", async () => {
+  const assignmentUser = await prisma.user.create({
+    data: {
+      name: "Assignment validation user",
+      email: `assignment-validation-${run}@test.invalid`,
+      passwordHash: "unused",
+      role: "TEACHER",
+      schoolId: school.id,
+      campusId: pp.id,
+    },
+  });
   const bad = (data) =>
-    assert.rejects(prisma.roleAssignment.create({ data: { role: "TEACHER", userId: ppAdmin.id, ...data } }));
+    assert.rejects(prisma.roleAssignment.create({ data: { role: "TEACHER", userId: assignmentUser.id, ...data } }));
   await bad({
     scope: "SCHOOL",
     organizationId: otherSchool.organizationId,
@@ -146,7 +157,7 @@ test("the database rejects inconsistent role assignments", async () => {
   await bad({ scope: "SCHOOL", organizationId: org1, schoolId: school.id, scopeKey: "SCHOOL:wrong" });
   const ok = {
     role: "TEACHER",
-    userId: ppAdmin.id,
+    userId: assignmentUser.id,
     scope: "CAMPUS",
     organizationId: org1,
     schoolId: school.id,
@@ -170,6 +181,131 @@ test("the database rejects inconsistent role assignments", async () => {
   await assert.rejects(prisma.school.update({ where: { id: secondSchool.id }, data: { organizationId: org1 } }));
   await prisma.roleAssignment.deleteMany({ where: { userId: groupAdmin.id, scope: "SCHOOL" } });
   await prisma.school.update({ where: { id: secondSchool.id }, data: { organizationId: org1 } });
+});
+
+test("revoked managed assignments never restore legacy access, including after deletion", async () => {
+  const user = await prisma.user.create({
+    data: {
+      name: "Revocation test",
+      email: `revocation-${run}@test.invalid`,
+      passwordHash: "unused",
+      role: "SUPER_ADMIN",
+      schoolId: school.id,
+    },
+  });
+  const cookies = await cookie(user, pp);
+  const contexts = async () => (await json(await get("/api/v1/me/contexts", cookies))).data.contexts;
+  assert.deepEqual((await contexts()).map((c) => c.campusId).sort(), [pp.id, sr.id].sort());
+
+  const assignment = await prisma.roleAssignment.create({
+    data: {
+      userId: user.id,
+      role: "CAMPUS_ADMIN",
+      scope: "CAMPUS",
+      organizationId: org1,
+      schoolId: school.id,
+      campusId: pp.id,
+      scopeKey: `CAMPUS:${pp.id}`,
+    },
+  });
+  assert.equal((await prisma.user.findUniqueOrThrow({ where: { id: user.id } })).managedRoleAssignments, true);
+  assert.deepEqual(
+    (await contexts()).map((c) => [c.campusId, c.role]),
+    [[pp.id, "CAMPUS_ADMIN"]],
+  );
+  await prisma.roleAssignment.update({ where: { id: assignment.id }, data: { active: false } });
+  assert.deepEqual(await contexts(), []);
+  assert.equal((await post("/api/v1/me/contexts", cookies, { campusId: pp.id })).status, 403);
+  assert.match((await get("/", cookies)).headers.get("location") ?? "", /reason=permissions/);
+  assert.match(
+    (await get(`/api/v1/settings?campusId=${pp.id}`, cookies)).headers.get("location") ?? "",
+    /reason=permissions/,
+  );
+
+  await prisma.roleAssignment.delete({ where: { id: assignment.id } });
+  assert.deepEqual(await contexts(), []);
+  await assert.rejects(prisma.user.update({ where: { id: user.id }, data: { managedRoleAssignments: false } }));
+  assert.deepEqual(await contexts(), []);
+
+  await prisma.roleAssignment.create({
+    data: {
+      userId: user.id,
+      role: "CAMPUS_ADMIN",
+      scope: "CAMPUS",
+      organizationId: org1,
+      schoolId: school.id,
+      campusId: sr.id,
+      scopeKey: `CAMPUS:${sr.id}`,
+    },
+  });
+  assert.deepEqual(
+    (await contexts()).map((c) => c.campusId),
+    [sr.id],
+  );
+  assert.equal((await post("/api/v1/me/contexts", cookies, { campusId: pp.id })).status, 403);
+});
+
+test("guardian links independently grant parent access to linked campuses, but not to inactive accounts", async () => {
+  const parentUser = await prisma.user.create({
+    data: {
+      name: "Multi-campus parent",
+      email: `multi-campus-parent-${run}@test.invalid`,
+      passwordHash: "unused",
+      role: "PARENT",
+      schoolId: school.id,
+      campusId: pp.id,
+      parent: { create: { campusId: pp.id } },
+    },
+    include: { parent: true },
+  });
+  const children = await Promise.all(
+    [pp, sr].map((campus) => prisma.student.findFirstOrThrow({ where: { campusId: campus.id } })),
+  );
+  const unrelated = await prisma.student.findFirstOrThrow({
+    where: { campusId: pp.id, id: { not: children[0].id } },
+  });
+  const assignment = await prisma.roleAssignment.create({
+    data: {
+      userId: parentUser.id,
+      role: "PARENT",
+      scope: "CAMPUS",
+      organizationId: org1,
+      schoolId: school.id,
+      campusId: pp.id,
+      scopeKey: `CAMPUS:${pp.id}`,
+      active: false,
+    },
+  });
+  for (const child of children) {
+    await prisma.studentGuardian.create({
+      data: {
+        studentId: child.id,
+        studentUserId: child.userId,
+        parentId: parentUser.parent.id,
+        parentUserId: parentUser.id,
+        schoolId: school.id,
+      },
+    });
+  }
+  const cookies = await cookie(parentUser);
+  const contexts = async () => (await json(await get("/api/v1/me/contexts", cookies))).data.contexts;
+  assert.deepEqual((await contexts()).map((c) => c.campusId).sort(), [pp.id, sr.id].sort());
+  assert.ok((await contexts()).every((c) => c.role === "PARENT"));
+  assert.equal((await post("/api/v1/me/contexts", cookies, { campusId: sr.id })).status, 200);
+  assert.equal((await post("/api/v1/me/contexts", cookies, { campusId: otherCampus.id })).status, 403);
+  for (let i = 0; i < children.length; i++) {
+    const response = await get("/students", await cookie(parentUser, [pp, sr][i], parentUser.parent.id));
+    assert.equal(response.status, 200);
+    const html = await response.text();
+    assert.ok(html.includes(children[i].code));
+    assert.ok(!html.includes(children[1 - i].code));
+    assert.ok(!html.includes(unrelated.code));
+  }
+  await prisma.roleAssignment.delete({ where: { id: assignment.id } });
+  assert.deepEqual((await contexts()).map((c) => c.campusId).sort(), [pp.id, sr.id].sort());
+  await prisma.user.update({ where: { id: parentUser.id }, data: { active: false } });
+  assert.deepEqual(await contexts(), []);
+  assert.equal((await post("/api/v1/me/contexts", cookies, { campusId: pp.id })).status, 403);
 });
 
 test("a user with several campuses must choose one and only sees their own organization", async () => {
@@ -454,4 +590,116 @@ test("only administrators of the campus can change its settings", async () => {
     ).status,
     200,
   );
+});
+
+// Next renders hidden $ACTION_* inputs for a server-action form; copy them like a browser would.
+async function submitLogin(html, values) {
+  const end = html.indexOf('name="email"');
+  assert.notEqual(end, -1, "login form not found");
+  const start = html.lastIndexOf("<form", end);
+  const data = new FormData();
+  for (const [tag, name] of html.slice(start, end).matchAll(/<input[^>]*name="(\$ACTION_[^"]+)"[^>]*>/g)) {
+    const raw = tag.match(/value="([^"]*)"/)?.[1] ?? "";
+    data.set(
+      name,
+      raw
+        .replace(/&quot;/g, '"')
+        .replace(/&#x27;/g, "'")
+        .replace(/&lt;/g, "<")
+        .replace(/&gt;/g, ">")
+        .replace(/&amp;/g, "&"),
+    );
+  }
+  for (const [key, value] of Object.entries(values)) data.set(key, value);
+  return fetch(`${base}/login`, { method: "POST", body: data, redirect: "manual" });
+}
+
+test("the login page lists no schools, including on direct links, and accounts sign in with email alone", async () => {
+  assert.ok((await prisma.organization.count()) > 1, "this test needs several organizations");
+  const html = await (await fetch(`${base}/login`)).text();
+  assert.doesNotMatch(html, /name="schoolId"|Other Group Secret|Group Second School|Schoolama International School/);
+
+  const linked = await (await fetch(`${base}/login?school=${school.id}`)).text();
+  assert.doesNotMatch(linked, /name="schoolId"|Schoolama International School|Other Group Secret|Group Second School/);
+  assert.doesNotMatch(await (await fetch(`${base}/login?school=nonsense`)).text(), /Schoolama International School/);
+
+  // A fresh account per run: failed sign-ins are rate limited per email.
+  const loginEmail = `login-${run}@test.invalid`;
+  await prisma.user.create({
+    data: {
+      name: "Login User",
+      email: loginEmail,
+      passwordHash: await bcrypt.hash("Password123!", 4),
+      role: "CAMPUS_ADMIN",
+      schoolId: school.id,
+      campusId: pp.id,
+    },
+  });
+  const wrong = await submitLogin(html, { email: loginEmail, password: "wrong-password" });
+  assert.equal(wrong.status, 303);
+  assert.match(wrong.headers.get("location") ?? "", /error=invalid/);
+  assert.ok(!wrong.headers.getSetCookie().some((c) => c.startsWith("edupro_session=")));
+
+  const ok = await submitLogin(html, { email: loginEmail, password: "Password123!" });
+  assert.equal(ok.status, 303);
+  assert.equal(ok.headers.get("location"), "/");
+  const cookies = ok.headers.getSetCookie().map((c) => c.split(";")[0]);
+  assert.ok(cookies.some((c) => c.startsWith("edupro_session=")));
+  assert.ok(
+    cookies.some((c) => c.startsWith("edupro_context=")),
+    "a single campus is remembered at sign-in",
+  );
+  assert.equal((await get("/", cookies.join("; "))).status, 200);
+
+  // A school chosen by link must still match the account.
+  const mismatch = await submitLogin(html, { email: loginEmail, password: "Password123!", schoolId: otherSchool.id });
+  assert.match(mismatch.headers.get("location") ?? "", /error=invalid/);
+});
+
+test("yearly programme offerings respect school, campus and organization scope", async () => {
+  const makeProgramme = async (targetSchool) => {
+    const curriculum = await prisma.curriculum.create({
+      data: {
+        schoolId: targetSchool.id,
+        code: `YR-${run}`,
+        name: "Yearly offering test",
+      },
+    });
+    const programme = await prisma.programme.create({
+      data: {
+        curriculumId: curriculum.id,
+        code: "Y",
+        name: "Yearly programme",
+        gradeFrom: 1,
+        gradeTo: 6,
+      },
+    });
+    const year = await prisma.academicYear.create({
+      data: {
+        schoolId: targetSchool.id,
+        name: "Future offering year",
+        startDate: new Date(Date.now() + 30 * 86_400_000),
+        endDate: new Date(Date.now() + 365 * 86_400_000),
+      },
+    });
+    return { programme, year };
+  };
+  const local = await makeProgramme(secondSchool);
+  const foreign = await makeProgramme(otherSchool);
+  const command = (campus, data) => ({
+    action: "set-campus-programme",
+    campusId: campus.id,
+    programmeId: data.programme.id,
+    academicYearId: data.year.id,
+    active: false,
+    gradeFrom: null,
+    gradeTo: null,
+  });
+  const groupCookie = await cookie(groupAdmin, secondCampus);
+  assert.equal((await post("/api/academic", groupCookie, command(secondCampus, local))).status, 200);
+  assert.equal((await post("/api/academic", groupCookie, command(otherCampus, foreign))).status, 404);
+  assert.equal((await post("/api/academic", await cookie(ppAdmin, pp), command(secondCampus, local))).status, 404);
+  const catalog = await json(await get("/api/academic?view=catalog", groupCookie));
+  assert.ok(catalog.data.offeringProgrammes.some((programme) => programme.id === local.programme.id));
+  assert.ok(!catalog.data.offeringProgrammes.some((programme) => programme.id === foreign.programme.id));
 });

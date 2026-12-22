@@ -45,11 +45,13 @@ export async function loginAction(formData: FormData) {
   const schoolId = String(formData.get("schoolId") ?? "");
   const maxAge = formData.get("rememberMe") === "on" ? REMEMBERED_SESSION_MAX_AGE_SECONDS : undefined;
   const failUrl = (error: string) => {
-    const params = new URLSearchParams({ error, school: schoolId });
+    const params = new URLSearchParams({ error });
+    if (schoolId) params.set("school", schoolId);
     if (next) params.set("next", next);
     return `/login?${params}`;
   };
-  if (!parsed.success || !schoolId) redirect(failUrl("invalid"));
+  // Multi-tenant sign-in uses the account's own school without a public school list.
+  if (!parsed.success || (!schoolId && !multiTenantEnabled())) redirect(failUrl("invalid"));
   const { email, password } = parsed.data;
 
   const ip = (await headers()).get("x-forwarded-for") ?? "local";
@@ -66,7 +68,7 @@ export async function loginAction(formData: FormData) {
     !ok ||
     !user.active ||
     (user.role === "STUDENT" && user.student?.archivedAt) ||
-    user.schoolId !== schoolId
+    (schoolId && user.schoolId !== schoolId)
   ) {
     fail(key);
     redirect(failUrl("invalid"));

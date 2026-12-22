@@ -20,18 +20,18 @@ level is never shown to them.
 
 ## Decisions
 
-| #   | Decision                                                                                                                                                               | Reason                                                                                                               |
-| --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| 1   | Shared database and schema; `Organization` is the tenant boundary.                                                                                                     | Cheapest to operate; a large tenant can be moved to its own database later.                                          |
-| 2   | `School.organizationId` is nullable in Prisma, but a `BEFORE INSERT` trigger creates an Organization when none is given, and the migration backfills existing schools. | Legacy code and tests create schools without an organization. The column is always populated.                        |
-| 3   | Access is a set of `RoleAssignment` rows scoped to an organization, school or campus. The `Role` enum is unchanged.                                                    | The old role names and permission tables keep working. An organization admin is `SUPER_ADMIN` at ORGANIZATION scope. |
-| 4   | Users without assignments fall back to a mapping of `User.role`, `User.campusId` and `UserCampus`. Assignments take precedence when present.                           | Users created by the old UI keep working.                                                                            |
-| 5   | Parents also receive CAMPUS contexts for the campuses of their linked children (same school).                                                                          | A parent with children on several campuses signs in once.                                                            |
-| 6   | The active context (campus) is stored in a signed `edupro_context` cookie and is revalidated against the database on every request.                                    | A client-supplied campus or school id is never proof of access.                                                      |
-| 7   | Branding (logo, colours, theme, school name display) is owned by the School. Campuses cannot override it.                                                              | Agreed requirement. Enforced in the server-side settings service.                                                    |
-| 8   | Settings resolve campus override, then school default, then system default. Overrides are sparse and stored in `Campus.settings.overrides`.                            | No schema change; legacy contact-detail writes already preserve unknown keys.                                        |
-| 9   | One programme per student enrollment (unchanged). Grade ranges stay configurable per programme.                                                                        | Agreed requirement.                                                                                                  |
-| 10  | `AuditLog.organizationId` is filled by a trigger from `schoolId`.                                                                                                      | Every audit writer is covered without code changes.                                                                  |
+| #   | Decision                                                                                                                                                                            | Reason                                                                                                               |
+| --- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| 1   | Shared database and schema; `Organization` is the tenant boundary.                                                                                                                  | Cheapest to operate; a large tenant can be moved to its own database later.                                          |
+| 2   | `School.organizationId` is nullable in Prisma, but a `BEFORE INSERT` trigger creates an Organization when none is given, and the migration backfills existing schools.              | Legacy code and tests create schools without an organization. The column is always populated.                        |
+| 3   | Access is a set of `RoleAssignment` rows scoped to an organization, school or campus. The `Role` enum is unchanged.                                                                 | The old role names and permission tables keep working. An organization admin is `SUPER_ADMIN` at ORGANIZATION scope. |
+| 4   | Users who have never had an assignment fall back to `User.role`, `User.campusId` and `UserCampus`. Once managed, deleting or deactivating assignments never restores legacy access. | Users created by the old UI keep working without undoing revocations.                                                |
+| 5   | Parents also receive CAMPUS contexts for the campuses of their linked children (same school).                                                                                       | A parent with children on several campuses signs in once.                                                            |
+| 6   | The active context (campus) is stored in a signed `edupro_context` cookie and is revalidated against the database on every request.                                                 | A client-supplied campus or school id is never proof of access.                                                      |
+| 7   | Branding (logo, colours, theme, school name display) is owned by the School. Campuses cannot override it.                                                                           | Agreed requirement. Enforced in the server-side settings service.                                                    |
+| 8   | Settings resolve campus override, then school default, then system default. Overrides are sparse and stored in `Campus.settings.overrides`.                                         | No schema change; legacy contact-detail writes already preserve unknown keys.                                        |
+| 9   | One programme per student enrollment (unchanged). Grade ranges stay configurable per programme.                                                                                     | Agreed requirement.                                                                                                  |
+| 10  | `AuditLog.organizationId` is filled by a trigger from `schoolId`.                                                                                                                   | Every audit writer is covered without code changes.                                                                  |
 
 ### Defaults taken for open questions (change here if the owner disagrees)
 
@@ -104,6 +104,21 @@ the campus inherits later school changes.
 - The account menu gets a "Switch campus" link only when the user has more than
   one context.
 
+### Access and sign-in policy
+
+- The managed-assignment migration marks users with existing active or inactive
+  assignments. A database trigger marks users when assignments are created or
+  reassigned and prevents clearing that marker. Users whose assignments were
+  deleted before the migration cannot be identified automatically; review their
+  access before migration. Flag-off behavior remains legacy and does not enforce
+  assignment revocation.
+- An active guardian independently receives parent contexts for linked,
+  non-archived children in the same school. Deactivating the account blocks all
+  contexts; revoking assignments alone does not remove guardian access.
+- With multi-tenancy enabled, `/login` is generic even for direct school links
+  and a single organization. With the flag off, the original school selector
+  and branding remain public.
+
 ## API (versioned, UI-independent)
 
 - `GET /api/v1/me`: user, active context and contexts.
@@ -138,9 +153,25 @@ replaces the old screens.
   across schools, settings API.
 - Regression: the baseline suites above, flag off.
 
+## Campus programme offerings
+
+The target is one offering per campus, programme and academic year. A new year
+inherits the school programme and grade range unless the campus overrides them.
+Completed-year settings must remain fixed and cannot be changed. Existing
+years have no recorded offering history, so their original settings cannot be
+reconstructed reliably.
+
+`CampusProgramme` stores campus overrides and captured school defaults for each
+year. Triggers refresh school defaults in open years, preserve completed years,
+and keep offerings locked if a completed year is extended. Past defaults
+backfilled from current values are marked as estimates. The academic API checks
+the selected year's offering for enrollments and teaching sections. Legacy
+classes, subjects and programme-grade mappings remain year-independent.
+Offerings can be managed through the academic API; a management screen and
+campus-specific academic calendars are not yet available.
+
 ## Later phases (not implemented)
 
-Campus programme offerings and configurable grade ranges per campus, moving
-legacy `Class`/`Lesson`/`Result` screens onto the academic backend, tenant-level
-person identity, pagination and index review, idempotency keys, row-level
-security as a second layer, and a load test on realistic data.
+Moving legacy `Class`/`Lesson`/`Result` screens onto the academic backend,
+tenant-level person identity, pagination and index review, idempotency keys,
+row-level security as a second layer, and a load test on realistic data.

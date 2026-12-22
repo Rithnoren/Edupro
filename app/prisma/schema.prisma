@@ -169,9 +169,34 @@ model Campus {
   academicYears AcademicYear[]
   yearEnrollments StudentYearEnrollment[]
   subjectSections SubjectSection[]
+  programmeOfferings CampusProgramme[]
 
   @@unique([schoolId, code])
   @@unique([id, schoolId])
+}
+
+// The school defaults are captured for each year; campus overrides remain sparse.
+model CampusProgramme {
+  campusId       String
+  campus         Campus       @relation(fields: [campusId], references: [id], onDelete: Cascade)
+  programmeId    String
+  programme      Programme    @relation(fields: [programmeId], references: [id], onDelete: Cascade)
+  academicYearId String
+  academicYear   AcademicYear @relation(fields: [academicYearId], references: [id], onDelete: Restrict)
+  active         Boolean      @default(true)
+  gradeFrom      Int?
+  gradeTo        Int?
+  schoolActive   Boolean
+  schoolGradeFrom Int
+  schoolGradeTo  Int
+  historicalEstimate Boolean @default(false)
+  locked         Boolean      @default(false)
+  updatedAt      DateTime     @updatedAt
+  updatedById    String?
+
+  @@id([campusId, programmeId, academicYearId])
+  @@index([programmeId])
+  @@index([academicYearId])
 }
 
 model AcademicYear {
@@ -183,6 +208,7 @@ model AcademicYear {
   endDate   DateTime
   current   Boolean  @default(false)
   startedAt DateTime?
+  offeringsLocked Boolean @default(false)
   campusId  String?
   campus    Campus?  @relation(fields: [campusId, schoolId], references: [id, schoolId], onDelete: Restrict)
   programmeId String?
@@ -190,6 +216,7 @@ model AcademicYear {
   terms     AcademicTerm[]
   studentEnrollments StudentYearEnrollment[]
   subjectSections SubjectSection[]
+  programmeOfferings CampusProgramme[]
 
   @@index([schoolId, campusId])
   @@index([programmeId])
@@ -238,6 +265,7 @@ model Programme {
   subjectSections SubjectSection[]
   gradeMappings ProgrammeGrade[]
   academicYears AcademicYear[]
+  campusOfferings CampusProgramme[]
 
   @@unique([curriculumId, code])
 }
@@ -268,6 +296,7 @@ model User {
   school       School    @relation(fields: [schoolId], references: [id])
   campusId     String? // null => all campuses (SUPER_ADMIN)
   campus       Campus?   @relation(fields: [campusId], references: [id])
+  managedRoleAssignments Boolean @default(false)
   lastLoginAt  DateTime?
   createdAt    DateTime  @default(now())
 

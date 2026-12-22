@@ -1,36 +1,223 @@
-## Your objectives so far
+# Multi-tenant school and academic development plan
 
-**Goal:** turn the current single-school, single-campus K-12 system (Next.js 15, Prisma, PostgreSQL) into a multi-tenant platform.
+## Goal and boundaries
 
-### 1. Tenancy
-- A school group or brand can have **multiple schools**, and each school can have **multiple branches/campuses**.
-- A single school with one main campus must still work with the same model.
-- My proposed base model is **Organization → School → Campus**. You haven't explicitly confirmed it, but you asked me to implement accordingly.
+```text
+Organization
+  School: branding, people master data, curriculum and programme definitions
+    Campus: enrollment, classes, teaching and operational records
+```
 
-### 2. Settings
-- Settings are set **school-wide by default**.
-- Each campus can **customize its own settings**.
-- **Exception:** the logo and branding can't be changed at campus level. I assumed "log" meant "logo".
-- You confirmed that each **school manages its own branding**. Campuses cannot override it, and there is no single brand for the whole organization.
+- One organization can have multiple schools; each school can have multiple
+  campuses. A single school and campus use the same structure.
+- Use one shared PostgreSQL database and schema. Do not create tables per
+  campus. The application must enforce organization, school, campus and role
+  boundaries on the server; hiding data in the UI is not security.
+- School branding is owned by the school and cannot be overridden by campuses.
+  Settings inherit school defaults; permitted campus overrides must be defined
+  and enforced on the server.
+- Support configurable IB, Cambridge, National and IEYC programmes and grade
+  ranges. Each student enrollment has one programme; do not introduce
+  simultaneous programmes without a separate decision.
 
-### 3. Curricula and programmes
-- A school can offer **IB, Cambridge and the National Curriculum**, plus the **IEYC early years programme**.
-- Your wording was "from grade 1 to grade 2". I took this to mean the grade range is configurable, not hard-coded.
-- You confirmed that **one student follows only one programme at a time**. There are no simultaneous or combined programmes.
+## Current status
 
-### 4. Advice you asked for
-- UI/UX design: context switcher, settings inheritance, branding.
-- Database architecture and isolation.
-- A development plan.
-- A review of the existing app and tech stack for fit and scale.
+- **Implemented behind `MULTI_TENANT_ENABLED` (default off):** organization,
+  school and campus hierarchy, scoped role assignments, context selection and
+  the settings API. Existing screens do not generally use campus overrides.
+- **Implemented and tested in isolated databases, not deployed to the shared
+  database:** per-academic-year campus programme offerings, managed-role
+  revocation protection and generic multi-tenant login. Pending migrations
+  `20261221140000_campus_programme_offerings` and
+  `20261221150000_role_assignment_revocation` have not been applied to the
+  shared database. The new code and generated client may fail against it until
+  the migrations are applied.
+- **Academic backend:** year enrollments, subject sections, units, teaching
+  lessons, attendance and tasks exist through the academic API. The existing
+  UI still uses separate legacy classes, timetable lessons and results.
+- **Not built:** school-owned person profiles and branch memberships,
+  branch-prefixed person codes, school-level subject and unit templates,
+  programme-offering management UI, campus-specific academic calendars,
+  organization/school/campus administration screens and an all-campus view.
+- Some indexes and list pagination exist. Dropdown queries can load all
+  matching records; realistic scale and concurrency have not been measured.
+  PostgreSQL row-level security is not implemented.
 
-### 5. Implementation
-- You chose a **phased rollout, starting with the multi-tenant foundation**.
-- Project rules: treat the data as dummy data, ask before destructive resets or file deletions, and use isolated test databases.
+## Decisions to confirm before the relevant phase
 
-### Where we are
-- I've reviewed the code. I found that the app **currently uses only the first active campus** and has **no organization level**. It also has one role per user and no campus setting overrides.
-- I had started reading the seed, migrations, session and tests to prepare **Phase 1**. **No code has been changed yet.**
+1. **People and access:** who can create, view, edit, link and archive a
+   school-owned profile; what branch staff may see for shared parents and
+   teachers; and what the old and new campus may see after a transfer.
+   Recommended: one person profile per school, with role-appropriate access
+   through enrollments, assignments and guardian relationships.
+2. **Person numbering:** one counter per campus for all people or separate
+   counters by type; code format, uniqueness, legacy aliases and who can see
+   them. Proposed: a permanent school-unique code such as `0001-000002`,
+   issued from the creating campus using an atomic counter. It does not grant
+   access and does not change on transfer.
+3. **Academics:** whether grades and subjects use a school-wide catalogue;
+   whether campuses can add local subjects; whether unit/lesson templates are
+   required and how branches may customize them; and which curriculum-specific
+   assessment and report features are required first.
+4. **Settings:** the original goal permits campus customization except branding,
+   but the current registry also locks entitlements and grading at school
+   level. Confirm these additional restrictions and campus calendar behavior.
+5. **UI scope:** the original backend-first agreement preserves existing UI
+   except the context selector. Approve any new administration, transfer or
+   academic screens separately before changing the visible workflow.
+6. **Performance:** agree representative school/campus sizes, concurrent-user
+   workloads, deployment environment and response-time targets before setting
+   acceptance thresholds.
 
-### Next step
-Phase 1 would add the `Organization` model, a migration that moves existing data under a default organization, and tests on an isolated database. Say "go ahead" and I'll continue.
+## Phased delivery
+
+### 0. Reconcile the existing foundation
+
+- Treat `20261221140000_campus_programme_offerings` and
+  `20261221150000_role_assignment_revocation` as pending release changes, not
+  as deployed schema. Do not apply them to the shared database as part of
+  development or testing.
+- Capture the current migration status and a code/test baseline using a
+  dedicated database. If the local toolchain or worktree is incomplete, record
+  the blocker and restore a reproducible baseline before changing application
+  behavior.
+- Review the migration SQL, Prisma schema, generated-client expectations and
+  integration tests together. Rehearse both migrations against an isolated
+  copy containing representative existing data; verify backfill counts,
+  constraints, rollback/recovery steps and flag-off behavior.
+- Obtain explicit approval, a verified backup and a tested recovery procedure
+  before any shared-database migration. The existing migration files alone do
+  not authorize deployment.
+
+### 1. Secure and stabilize the existing foundation
+
+- Review all page, API, report, export and download authorization paths; do
+  not assume existing query filters cover every legacy path.
+- Verify role revocation, stale sessions and cross-organization, cross-school
+  and cross-campus reads and writes. Guardian links independently grant parent
+  contexts for linked children in the same school; disabling the account
+  blocks access.
+- Use a role-by-scope test matrix covering organization, school and campus
+  administrators, staff, teachers, students and guardians. For each applicable
+  path, assert allowed and denied reads and writes, including forged IDs,
+  exports/downloads, stale sessions and revoked assignments.
+- Review accounts whose assignments were deleted before the managed-role
+  migration: their previous revocations cannot be inferred automatically.
+- Retain flag-off behavior until a separately approved rollout. Resolve the
+  Windows Prisma engine-lock and standalone packaging issues before relying
+  on a clean production build.
+
+### 2. School-owned identity and campus relationships
+
+- Design stable school-owned student, teacher and parent identities and
+  dated campus relationships. Keep authorization distinct from identity:
+  campus visibility must be based on approved roles and relationships.
+- Design atomic person-code issuance after the numbering policy is approved.
+  Preserve existing internal identifiers and decide how to retain old codes.
+- Use expand, backfill, verify and contract migrations. Preserve guardian
+  links, existing IDs and history; identify duplicate or inconsistent records
+  for review rather than silently merging them.
+- Test simultaneous code issuance, membership changes and users with multiple
+  roles or campuses. Update directly dependent creation and access paths.
+
+### 3. Transfers and history
+
+- Design authorized same-school campus transfers, including enrollment dates,
+  destination class and programme eligibility, audit and permissions.
+- Preserve the person identity and code, historical attendance, results and
+  finance records. Define access to former-campus history explicitly.
+- Cross-school identity and transfer are separate decisions, not assumed
+  supported. Do not erase or reassign historical records.
+
+### 4. Academic master data and campus offerings
+
+- Review school-wide programme, grade and subject catalogues. Model applicable
+  grades, programme offerings and local customization according to the agreed
+  policy; existing grades and subjects are campus-owned.
+- Preserve year-specific campus offerings, inherited school defaults and
+  completed-year locks. Existing completed-year backfills are marked
+  `historicalEstimate`, not represented as reconstructed history.
+- Maintain one programme per enrollment. Decide versioning and reporting
+  periods before changing historical programme definitions.
+- Before expanding the schema, document the source of truth and migration or
+  coexistence behavior for legacy classes, timetable lessons and results versus
+  academic enrollments, sections, lessons and assessments. Do not cut over or
+  duplicate writes without an approved reconciliation strategy.
+
+### 5. Delivery, assessment and reporting
+
+- Keep campus/year-specific homerooms, subject sections, enrollments, teacher
+  assignments, units, lessons, timetables, attendance and assessments.
+- If approved, introduce versioned school templates for subjects, units and
+  lessons with separate campus delivery instances. Define whether changes
+  propagate; never silently rewrite historical results.
+- Scope curriculum-specific standards, grading, assessment criteria,
+  moderation, report cards, transcripts and promotion in agreed increments.
+  Existing grading snapshots must retain their historical meaning.
+- Inventory legacy and new academic records; design an explicit migration or
+  coexistence strategy. Do not assume legacy lessons already map to sections.
+
+### 6. Administration and UI, subject to approval
+
+- Plan school and campus administration, identity and membership workflows,
+  transfers, offering management, catalogue management and academic screens.
+- Preserve existing workflows until each replacement has an approved design,
+  authorization, migration plan and role-by-role browser coverage.
+- Integrate existing settings screens with the approved inheritance and
+  override rules; enforce school-owned branding on the server.
+
+### 7. Security, integrity and operational readiness
+
+- Test all roles, forged IDs, revoked access, shared guardians and teachers,
+  transfers, exports, downloads and background operations.
+- Keep authorization assertions explicit in the test matrix: same-scope access
+  succeeds; cross-organization, cross-school and unauthorized cross-campus
+  access fails for reads and writes; revoked and disabled users lose access.
+  Exercise both multi-tenant flag states and context changes.
+- Strengthen database constraints and audit trails where necessary; evaluate
+  PostgreSQL row-level security as defense in depth, including pooled
+  connections, migrations and jobs. Do not treat indexes or RLS alone as a
+  substitute for application authorization.
+- Prepare monitoring, backup and tested restore procedures, audit review and
+  deployment/rollback plans before using real student data.
+
+### 8. Performance and scaling
+
+- Establish a baseline on **isolated** databases with representative numbers of
+  organizations, schools, campuses, students, teachers, years and historical
+  records. Agree workload, concurrent users and measurable targets first.
+- Measure student/teacher searches, programme offerings, attendance, results,
+  reports and exports. Capture response-time percentiles, throughput, error
+  rates, database utilization and connection-pool behavior.
+- Inspect representative PostgreSQL query plans and timings. Add or adjust
+  indexes only where measurement supports them; account for write and storage
+  costs. Indexes improve access speed, not authorization.
+- Paginate or use scoped search for large lists and dropdowns. Test normal and
+  large campuses, concurrent activity and background jobs.
+- Repeat measurements after the identity and academic schema changes; compare
+  against the agreed baseline and targets and record regressions.
+
+## Migration and release gates
+
+1. Use dedicated test databases; do not reset shared databases or delete files
+   without approval. Preserve existing worktree changes.
+2. For each phase, run relevant unit, integration, migration and browser
+   tests, typecheck and lint. Include flag-on and flag-off regression tests
+   where applicable.
+3. Before applying any migration to the shared database, obtain explicit
+   approval, verify a backup and tested recovery procedure, inspect existing
+   data and run a rehearsal on an isolated copy.
+4. Roll out incrementally with monitoring and a documented recovery plan.
+   Treat the product as not production-ready until security, migration,
+   operational and performance gates pass.
+
+## Review and next step
+
+The earlier 29-43 day estimate is not a commitment: curriculum-specific
+assessment, reporting, identity migration and UI scope need further decisions
+before a credible estimate. Start by confirming the people/access, numbering
+and UI decisions. First reconcile and verify the existing foundation on an
+isolated database; then design the identity migration and test it in isolation.
+Do not apply pending migrations to the shared database without explicit
+approval and the release gates above. Performance baselining can begin
+independently and should be repeated after the redesign.

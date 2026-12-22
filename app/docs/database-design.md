@@ -48,9 +48,12 @@ erDiagram
   together; a trigger requires the school to belong to the organization and the
   campus to belong to the school; a second trigger stops a school with
   assignments from moving to another organization.
-- A user with no active assignments falls back to the legacy mapping of
-  `User.role`, `User.campusId` and `UserCampus`. Guardians also reach the
-  campuses of their linked children.
+- A user who has never had a role assignment falls back to the legacy mapping of
+  `User.role`, `User.campusId` and `UserCampus`. `User.managedRoleAssignments`
+  is set for existing assignments by migration and by a database trigger for new
+  assignments; it cannot be cleared. Deactivating or deleting assignments does
+  not restore legacy access. Guardians independently reach the campuses of
+  their linked children in the same school, unless their account is inactive.
 - `AuditLog.organizationId` is filled by a trigger from `schoolId`.
 - The active campus is kept in the signed `edupro_context` cookie and
   revalidated against these tables on every request.
@@ -80,6 +83,15 @@ precedence, then the school-wide year. A current year is selected manually.
 Existing academic records retain their original year when the selection
 changes. `AcademicYear.campusId` remains in the schema, but campus-specific
 years are not used or shown.
+
+`CampusProgramme` records inherited school defaults and optional campus
+overrides for each campus, programme and academic year. Database triggers
+materialize combinations and refresh defaults until year-end; completed
+offerings remain fixed. A later extension of a completed year does not unlock
+them. Defaults for years already ended at migration are marked as historical
+estimates. Legacy classes, subjects and programme-grade mappings have no year;
+the academic enrollment and section operations check the selected year's
+offering. The API does not currently expose campus-specific academic years.
 
 ## Entity-relationship diagrams
 
@@ -219,29 +231,30 @@ referential actions.
 
 ### Organization and configuration
 
-| Table | Foreign keys / composite primary key | Other stored columns |
-|---|---|---|
-| `School` | `organizationId?` → `Organization` | `name`, `logoUrl?`, `primaryColor`, `accentColor`, `timezone`, `currency`, `modules`, `settings`, `createdAt` |
-| `Organization` | — | `name`, `slug` (unique), `active`, `settings`, `createdAt` |
-| `RoleAssignment` | `userId` → `User`; `organizationId` → `Organization`; `schoolId?` → `School`; `campusId?` → `Campus` | `role`, `scope`, `scopeKey`, `active`, `createdAt`, `createdById?` |
-| `Campus` | `schoolId` → `School` | `name`, `code`, `address?`, `phone?`, `active`, `settings`, `createdAt` |
-| `AcademicYear` | `schoolId` → `School`; `(campusId?, schoolId)` → `Campus`; `programmeId?` → `Programme` | `name`, `startDate`, `endDate`, `current`, `startedAt?` |
-| `AcademicTerm` | `academicYearId` → `AcademicYear` | `name`, `startDate`, `endDate` |
-| `Curriculum` | `schoolId` → `School` | `code`, `name`, `active` |
-| `Programme` | `curriculumId` → `Curriculum` | `code`, `name`, `shortName?`, `active`, `gradeFrom`, `gradeTo` |
-| `GradeBoundary` | `programmeId` → `Programme` | `minPercent`, `grade`, `points?`, `descriptor?` |
+| Table             | Foreign keys / composite primary key                                                                 | Other stored columns                                                                                                                     |
+| ----------------- | ---------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `School`          | `organizationId?` → `Organization`                                                                   | `name`, `logoUrl?`, `primaryColor`, `accentColor`, `timezone`, `currency`, `modules`, `settings`, `createdAt`                            |
+| `Organization`    | —                                                                                                    | `name`, `slug` (unique), `active`, `settings`, `createdAt`                                                                               |
+| `RoleAssignment`  | `userId` → `User`; `organizationId` → `Organization`; `schoolId?` → `School`; `campusId?` → `Campus` | `role`, `scope`, `scopeKey`, `active`, `createdAt`, `createdById?`                                                                       |
+| `Campus`          | `schoolId` → `School`                                                                                | `name`, `code`, `address?`, `phone?`, `active`, `settings`, `createdAt`                                                                  |
+| `AcademicYear`    | `schoolId` → `School`; `(campusId?, schoolId)` → `Campus`; `programmeId?` → `Programme`              | `name`, `startDate`, `endDate`, `current`, `startedAt?`, `offeringsLocked`                                                               |
+| `AcademicTerm`    | `academicYearId` → `AcademicYear`                                                                    | `name`, `startDate`, `endDate`                                                                                                           |
+| `Curriculum`      | `schoolId` → `School`                                                                                | `code`, `name`, `active`                                                                                                                 |
+| `Programme`       | `curriculumId` → `Curriculum`                                                                        | `code`, `name`, `shortName?`, `active`, `gradeFrom`, `gradeTo`                                                                           |
+| `CampusProgramme` | PK (`campusId`, `programmeId`, `academicYearId`), each referencing its named table                   | campus `active`, `gradeFrom?`, `gradeTo?`; captured school activation/range, `historicalEstimate`, `locked`, `updatedAt`, `updatedById?` |
+| `GradeBoundary`   | `programmeId` → `Programme`                                                                          | `minPercent`, `grade`, `points?`, `descriptor?`                                                                                          |
 
 ### People and campus access
 
-| Table | Foreign keys / composite primary key | Other stored columns |
-|---|---|---|
-| `User` | `schoolId` → `School`; `campusId?` → `Campus` | `email`, `passwordHash`, `name`, `role`, `active`, `lastLoginAt?`, `createdAt` |
-| `UserCampus` | PK (`userId`, `campusId`); each references `User` and `Campus` respectively | — |
-| `Teacher` | `userId` → `User`; `campusId` → `Campus` | `code`, `phone?`, `address?`, `sex` |
-| `Parent` | `userId` → `User`; `campusId` → `Campus` | `phone?`, `address?` |
-| `Student` | `userId` → `User`; `campusId` → `Campus`; `gradeId` → `Grade`; `classId` → `Class`; `parentId?` → `Parent` | `code`, `phone?`, `address?`, `sex`, `birthday?`, `archivedAt?`, `archivedById?`, `archivedLoginWasActive?` |
-| `StudentGuardian` | PK (`studentId`, `parentId`); both reference their respective tables. Composite identity/school FKs also use `studentUserId`, `parentUserId`, and `schoolId`. | `createdAt` |
-| `StudentTransfer` | `studentId` → `Student`; `fromCampusId` and `toCampusId` → `Campus` | `fromGrade`, `fromClass`, `toGrade`, `toClass`, `transferredAt`, `transferredById` |
+| Table             | Foreign keys / composite primary key                                                                                                                          | Other stored columns                                                                                        |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `User`            | `schoolId` → `School`; `campusId?` → `Campus`                                                                                                                 | `email`, `passwordHash`, `name`, `role`, `active`, `lastLoginAt?`, `createdAt`                              |
+| `UserCampus`      | PK (`userId`, `campusId`); each references `User` and `Campus` respectively                                                                                   | —                                                                                                           |
+| `Teacher`         | `userId` → `User`; `campusId` → `Campus`                                                                                                                      | `code`, `phone?`, `address?`, `sex`                                                                         |
+| `Parent`          | `userId` → `User`; `campusId` → `Campus`                                                                                                                      | `phone?`, `address?`                                                                                        |
+| `Student`         | `userId` → `User`; `campusId` → `Campus`; `gradeId` → `Grade`; `classId` → `Class`; `parentId?` → `Parent`                                                    | `code`, `phone?`, `address?`, `sex`, `birthday?`, `archivedAt?`, `archivedById?`, `archivedLoginWasActive?` |
+| `StudentGuardian` | PK (`studentId`, `parentId`); both reference their respective tables. Composite identity/school FKs also use `studentUserId`, `parentUserId`, and `schoolId`. | `createdAt`                                                                                                 |
+| `StudentTransfer` | `studentId` → `Student`; `fromCampusId` and `toCampusId` → `Campus`                                                                                           | `fromGrade`, `fromClass`, `toGrade`, `toClass`, `transferredAt`, `transferredById`                          |
 
 `Student.parentId` is the legacy primary parent; `StudentGuardian` supports
 multiple guardians. Database triggers synchronize and protect the primary
@@ -250,17 +263,17 @@ not declared foreign keys.
 
 ### Grades and academic enrollment
 
-| Table | Foreign keys / composite primary key | Other stored columns |
-|---|---|---|
-| `Grade` | `campusId` → `Campus` | `level`, `name` |
-| `Class` | `campusId` → `Campus`; `gradeId` → `Grade`; `programmeId?` → `Programme`; `supervisorId?` → `Teacher` | `name`, `capacity` |
-| `Subject` | `campusId` → `Campus`; `programmeId?` → `Programme` | `name` |
+| Table                   | Foreign keys / composite primary key                                                                                                                         | Other stored columns              |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------- |
+| `Grade`                 | `campusId` → `Campus`                                                                                                                                        | `level`, `name`                   |
+| `Class`                 | `campusId` → `Campus`; `gradeId` → `Grade`; `programmeId?` → `Programme`; `supervisorId?` → `Teacher`                                                        | `name`, `capacity`                |
+| `Subject`               | `campusId` → `Campus`; `programmeId?` → `Programme`                                                                                                          | `name`                            |
 | `StudentYearEnrollment` | `campusId` → `Campus`; `studentId` → `Student`; `academicYearId` → `AcademicYear`; `programmeId` → `Programme`; `gradeId` → `Grade`; `homeroomId?` → `Class` | `status`, `startDate`, `endDate?` |
-| `SubjectSection` | `campusId` → `Campus`; `academicYearId` → `AcademicYear`; `programmeId` → `Programme`; `subjectId` → `Subject` | `name` |
-| `ProgrammeGrade` | PK (`programmeId`, `gradeId`); `programmeId` → `Programme`; (`gradeId`, `campusId`) → `Grade` | — |
-| `SectionGrade` | PK (`sectionId`, `gradeId`); (`sectionId`, `campusId`) → `SubjectSection`; (`gradeId`, `campusId`) → `Grade` | — |
-| `SectionEnrollment` | `sectionId` → `SubjectSection`; `studentId` → `Student` | `joinedAt`, `leftAt?` |
-| `SectionTeacher` | `sectionId` → `SubjectSection`; `teacherId` → `Teacher` | `startDate`, `endDate?` |
+| `SubjectSection`        | `campusId` → `Campus`; `academicYearId` → `AcademicYear`; `programmeId` → `Programme`; `subjectId` → `Subject`                                               | `name`                            |
+| `ProgrammeGrade`        | PK (`programmeId`, `gradeId`); `programmeId` → `Programme`; (`gradeId`, `campusId`) → `Grade`                                                                | —                                 |
+| `SectionGrade`          | PK (`sectionId`, `gradeId`); (`sectionId`, `campusId`) → `SubjectSection`; (`gradeId`, `campusId`) → `Grade`                                                 | —                                 |
+| `SectionEnrollment`     | `sectionId` → `SubjectSection`; `studentId` → `Student`                                                                                                      | `joinedAt`, `leftAt?`             |
+| `SectionTeacher`        | `sectionId` → `SubjectSection`; `teacherId` → `Teacher`                                                                                                      | `startDate`, `endDate?`           |
 
 `Class` is the legacy homeroom; `SubjectSection` is a separate, year-specific
 teaching group. An empty set of `ProgrammeGrade` mappings means unrestricted
@@ -270,28 +283,28 @@ section-grade restriction.
 
 ### Teaching and assessment
 
-| Table | Foreign keys / composite primary key | Other stored columns |
-|---|---|---|
-| `TeachingUnit` | `sectionId` → `SubjectSection` | `title` |
-| `TeachingLesson` | `sectionId` → `SubjectSection`; `unitId?` → `TeachingUnit` | `title`, `startsAt?`, `endsAt?` |
-| `AcademicTask` | `sectionId` → `SubjectSection`; `unitId?` → `TeachingUnit`; `teachingLessonId?` → `TeachingLesson`; `academicTermId?` → `AcademicTerm` | `title`, `type`, `maxScore?`, `dueAt?`, `published` |
-| `TaskSubmission` | `taskId` → `AcademicTask`; `studentId` → `Student` | `status`, `score?`, `gradeLabel?`, `comment?`, `content?`, `gradeSnapshot?`, `submittedAt?` |
-| `SectionTimetableSlot` | `sectionId` → `SubjectSection` | `day`, `startTime`, `endTime` |
-| `SectionAttendance` | `sectionId` → `SubjectSection`; `studentId` → `Student`; `teachingLessonId?` → `TeachingLesson`; `recordedById` → `User` | `date`, `period`, `status`, `note?` |
+| Table                  | Foreign keys / composite primary key                                                                                                   | Other stored columns                                                                        |
+| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| `TeachingUnit`         | `sectionId` → `SubjectSection`                                                                                                         | `title`                                                                                     |
+| `TeachingLesson`       | `sectionId` → `SubjectSection`; `unitId?` → `TeachingUnit`                                                                             | `title`, `startsAt?`, `endsAt?`                                                             |
+| `AcademicTask`         | `sectionId` → `SubjectSection`; `unitId?` → `TeachingUnit`; `teachingLessonId?` → `TeachingLesson`; `academicTermId?` → `AcademicTerm` | `title`, `type`, `maxScore?`, `dueAt?`, `published`                                         |
+| `TaskSubmission`       | `taskId` → `AcademicTask`; `studentId` → `Student`                                                                                     | `status`, `score?`, `gradeLabel?`, `comment?`, `content?`, `gradeSnapshot?`, `submittedAt?` |
+| `SectionTimetableSlot` | `sectionId` → `SubjectSection`                                                                                                         | `day`, `startTime`, `endTime`                                                               |
+| `SectionAttendance`    | `sectionId` → `SubjectSection`; `studentId` → `Student`; `teachingLessonId?` → `TeachingLesson`; `recordedById` → `User`               | `date`, `period`, `status`, `note?`                                                         |
 
 ### Legacy records and operations
 
-| Table | Foreign keys / composite primary key | Other stored columns |
-|---|---|---|
-| `Lesson` | `campusId` → `Campus`; `subjectId` → `Subject`; `classId` → `Class`; `teacherId` → `Teacher` | `name`, `day`, `startTime`, `endTime` |
-| `Exam` | `campusId` → `Campus`; `lessonId` → `Lesson` | `title`, `startTime`, `endTime`, `maxScore` |
-| `Assignment` | `campusId` → `Campus`; `lessonId` → `Lesson` | `title`, `startDate`, `dueDate`, `maxScore` |
-| `Result` | `campusId` → `Campus`; `studentId` → `Student`; `examId?` → `Exam`; `assignmentId?` → `Assignment` | `score`, `gradeSnapshot?`, `createdAt` |
-| `Attendance` | `campusId` → `Campus`; `studentId` → `Student`; `lessonId?` → `Lesson` | `date`, `present` |
-| `Event` | `campusId` → `Campus`; `classId?` → `Class` | `title`, `description`, `startTime`, `endTime` |
-| `Announcement` | `campusId` → `Campus`; `classId?` → `Class` | `title`, `description`, `date` |
-| `Transaction` | `campusId` → `Campus` | `type`, `category`, `amount`, `date` |
-| `AuditLog` | No declared FKs | `userId?`, `schoolId?`, `organizationId?` (trigger), `action`, `entity`, `entityId?`, `campusId?`, `beforeJson?`, `afterJson?`, `createdAt` |
+| Table          | Foreign keys / composite primary key                                                               | Other stored columns                                                                                                                        |
+| -------------- | -------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Lesson`       | `campusId` → `Campus`; `subjectId` → `Subject`; `classId` → `Class`; `teacherId` → `Teacher`       | `name`, `day`, `startTime`, `endTime`                                                                                                       |
+| `Exam`         | `campusId` → `Campus`; `lessonId` → `Lesson`                                                       | `title`, `startTime`, `endTime`, `maxScore`                                                                                                 |
+| `Assignment`   | `campusId` → `Campus`; `lessonId` → `Lesson`                                                       | `title`, `startDate`, `dueDate`, `maxScore`                                                                                                 |
+| `Result`       | `campusId` → `Campus`; `studentId` → `Student`; `examId?` → `Exam`; `assignmentId?` → `Assignment` | `score`, `gradeSnapshot?`, `createdAt`                                                                                                      |
+| `Attendance`   | `campusId` → `Campus`; `studentId` → `Student`; `lessonId?` → `Lesson`                             | `date`, `present`                                                                                                                           |
+| `Event`        | `campusId` → `Campus`; `classId?` → `Class`                                                        | `title`, `description`, `startTime`, `endTime`                                                                                              |
+| `Announcement` | `campusId` → `Campus`; `classId?` → `Class`                                                        | `title`, `description`, `date`                                                                                                              |
+| `Transaction`  | `campusId` → `Campus`                                                                              | `type`, `category`, `amount`, `date`                                                                                                        |
+| `AuditLog`     | No declared FKs                                                                                    | `userId?`, `schoolId?`, `organizationId?` (trigger), `action`, `entity`, `entityId?`, `campusId?`, `beforeJson?`, `afterJson?`, `createdAt` |
 
 Legacy `Lesson`, `Exam`, `Assignment`, `Result`, and `Attendance` are separate
 from the newer section-based records. They are not automatically associated
@@ -330,8 +343,8 @@ with an academic year.
 - Without `MULTI_TENANT_ENABLED` only one school with one campus is exposed.
   With it, users can choose among the campuses their assignments reach, but
   every page still works on one campus at a time: there is no "all campuses"
-  view, no organization, school or campus administration screens, no campus
-  programme offerings, and student transfers between schools are not supported.
+  view, no organization, school, campus or campus-programme administration
+  screens, and student transfers between schools are not supported.
   Campus overrides are available through `/api/v1/settings` only; existing
   settings screens do not read them.
 - Identity is still campus-keyed: `Teacher`, `Student` and `Parent` profiles
@@ -342,3 +355,6 @@ with an academic year.
 - Row-level authorization is enforced by scoped application queries, even
   where database integrity constraints also exist. PostgreSQL row-level
   security is not used yet.
+- Role-assignment revocation is enforced in multi-tenant mode only. Assignments
+  deleted before the managed-user migration cannot be identified from the
+  remaining data and require a pre-migration access review.

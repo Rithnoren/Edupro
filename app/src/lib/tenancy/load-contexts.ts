@@ -11,6 +11,7 @@ export async function loadContexts(userId: string): Promise<TenantContext[]> {
       role: true,
       schoolId: true,
       campusId: true,
+      managedRoleAssignments: true,
       school: { select: { organizationId: true } },
       campusAssignments: { select: { campusId: true } },
       parent: { select: { id: true } },
@@ -23,15 +24,16 @@ export async function loadContexts(userId: string): Promise<TenantContext[]> {
   const organizationId = user?.school.organizationId;
   if (!user || !user.active || !organizationId) return [];
 
-  const assignments: Assignment[] = user.roleAssignments.length
-    ? user.roleAssignments.map((a) => ({ ...a, role: a.role as Role }))
-    : legacyAssignments({
-        role: user.role as Role,
-        schoolId: user.schoolId,
-        organizationId,
-        campusId: user.campusId,
-        extraCampusIds: user.campusAssignments.map((c) => c.campusId),
-      });
+  const assignments: Assignment[] =
+    user.managedRoleAssignments || user.roleAssignments.length > 0
+      ? user.roleAssignments.map((a) => ({ ...a, role: a.role as Role }))
+      : legacyAssignments({
+          role: user.role as Role,
+          schoolId: user.schoolId,
+          organizationId,
+          campusId: user.campusId,
+          extraCampusIds: user.campusAssignments.map((c) => c.campusId),
+        });
 
   // A guardian reaches the campuses of their linked children.
   if (user.parent) {
