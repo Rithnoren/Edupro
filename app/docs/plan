@@ -1,223 +1,192 @@
-# Multi-tenant school and academic development plan
+# Single-school delivery plan
 
-## Goal and boundaries
+Decided 2026-12-22. This replaces the multi-organization plan, which is kept in
+Git history (commit `dd18c52`).
 
-```text
-Organization
-  School: branding, people master data, curriculum and programme definitions
-    Campus: enrollment, classes, teaching and operational records
-```
+## Goal
 
-- One organization can have multiple schools; each school can have multiple
-  campuses. A single school and campus use the same structure.
-- Use one shared PostgreSQL database and schema. Do not create tables per
-  campus. The application must enforce organization, school, campus and role
-  boundaries on the server; hiding data in the UI is not security.
-- School branding is owned by the school and cannot be overridden by campuses.
-  Settings inherit school defaults; permitted campus overrides must be defined
-  and enforced on the server.
-- Support configurable IB, Cambridge, National and IEYC programmes and grade
-  ranges. Each student enrollment has one programme; do not introduce
-  simultaneous programmes without a separate decision.
+One school with one campus uses the system every day. Build the backend and API
+first, starting with the school setup and programme frameworks. People are added
+and linked after the setup is complete. The new front end is designed later,
+inside this app.
 
-## Current status
+## Scope
 
-- **Implemented behind `MULTI_TENANT_ENABLED` (default off):** organization,
-  school and campus hierarchy, scoped role assignments, context selection and
-  the settings API. Existing screens do not generally use campus overrides.
-- **Implemented and tested in isolated databases, not deployed to the shared
-  database:** per-academic-year campus programme offerings, managed-role
-  revocation protection and generic multi-tenant login. Pending migrations
-  `20261221140000_campus_programme_offerings` and
-  `20261221150000_role_assignment_revocation` have not been applied to the
-  shared database. The new code and generated client may fail against it until
-  the migrations are applied.
-- **Academic backend:** year enrollments, subject sections, units, teaching
-  lessons, attendance and tasks exist through the academic API. The existing
-  UI still uses separate legacy classes, timetable lessons and results.
-- **Not built:** school-owned person profiles and branch memberships,
-  branch-prefixed person codes, school-level subject and unit templates,
-  programme-offering management UI, campus-specific academic calendars,
-  organization/school/campus administration screens and an all-campus view.
-- Some indexes and list pagination exist. Dropdown queries can load all
-  matching records; realistic scale and concurrency have not been measured.
-  PostgreSQL row-level security is not implemented.
+- **In:** the phases below. `MULTI_TENANT_ENABLED` stays unset.
+- **UI:** no new screens or redesign. Existing screens get defect fixes only;
+  features without a screen are delivered as API until the owner designs the
+  front end.
+- **Parked:** organizations, several schools or campuses, school-wide person
+  identity and codes, campus transfers, row-level security and large-scale
+  performance work. Keep the existing code and its tests; do not extend or
+  delete it.
+- **Academic model:** the newer academic backend (subject sections, section
+  enrollment, tasks, section attendance), because students are enrolled
+  individually in subjects. Classes remain homerooms. The current screens keep
+  their own lessons, attendance and results; use them for testing only and enter
+  no real records there.
 
-## Decisions to confirm before the relevant phase
+## Programmes offered
 
-1. **People and access:** who can create, view, edit, link and archive a
-   school-owned profile; what branch staff may see for shared parents and
-   teachers; and what the old and new campus may see after a transfer.
-   Recommended: one person profile per school, with role-appropriate access
-   through enrollments, assignments and guardian relationships.
-2. **Person numbering:** one counter per campus for all people or separate
-   counters by type; code format, uniqueness, legacy aliases and who can see
-   them. Proposed: a permanent school-unique code such as `0001-000002`,
-   issued from the creating campus using an atomic counter. It does not grant
-   access and does not change on transfer.
-3. **Academics:** whether grades and subjects use a school-wide catalogue;
-   whether campuses can add local subjects; whether unit/lesson templates are
-   required and how branches may customize them; and which curriculum-specific
-   assessment and report features are required first.
-4. **Settings:** the original goal permits campus customization except branding,
-   but the current registry also locks entitlements and grading at school
-   level. Confirm these additional restrictions and campus calendar behavior.
-5. **UI scope:** the original backend-first agreement preserves existing UI
-   except the context selector. Approve any new administration, transfer or
-   academic screens separately before changing the visible workflow.
-6. **Performance:** agree representative school/campus sizes, concurrent-user
-   workloads, deployment environment and response-time targets before setting
-   acceptance thresholds.
+The owner selected all of these on 2026-12-22. Grade ranges are the catalogue
+defaults (grades -2 to 0 are early years) and still need confirming.
 
-## Phased delivery
+| Programme | Grades | In the catalogue |
+| --- | --- | --- |
+| Early Years | -2 to 0 | Two entries; choose one |
+| IB PYP | 1 to 5 | Yes |
+| IB MYP | 6 to 10 | Yes |
+| IB DP | 11 to 12 | Yes |
+| Cambridge Primary | 1 to 6 | Yes |
+| Cambridge Lower Secondary | 7 to 9 | Yes |
+| Cambridge IGCSE | 10 to 11 | Yes |
+| Cambridge AS and A Level | 12 | Yes; usually a two-year course |
+| National curriculum | To be defined | No |
 
-### 0. Reconcile the existing foundation
+## Where we are (checked 2026-12-22)
 
-- Treat `20261221140000_campus_programme_offerings` and
-  `20261221150000_role_assignment_revocation` as pending release changes, not
-  as deployed schema. Do not apply them to the shared database as part of
-  development or testing.
-- Capture the current migration status and a code/test baseline using a
-  dedicated database. If the local toolchain or worktree is incomplete, record
-  the blocker and restore a reproducible baseline before changing application
-  behavior.
-- Review the migration SQL, Prisma schema, generated-client expectations and
-  integration tests together. Rehearse both migrations against an isolated
-  copy containing representative existing data; verify backfill counts,
-  constraints, rollback/recovery steps and flag-off behavior.
-- Obtain explicit approval, a verified backup and a tested recovery procedure
-  before any shared-database migration. The existing migration files alone do
-  not authorize deployment.
+- Setup API built: school profile and academic calendar (see the README).
+- Passed: typecheck, lint, 32 unit tests, the setup, campus, academic,
+  grade-snapshot, offering, multi-tenant and browser suites, a production build
+  and the production image build.
+- Work is on branch `multi-tenant-phase0`. There is no Git remote, so CI does
+  not run and the only copy is on this machine.
 
-### 1. Secure and stabilize the existing foundation
+## Assumptions to confirm
 
-- Review all page, API, report, export and download authorization paths; do
-  not assume existing query filters cover every legacy path.
-- Verify role revocation, stale sessions and cross-organization, cross-school
-  and cross-campus reads and writes. Guardian links independently grant parent
-  contexts for linked children in the same school; disabling the account
-  blocks access.
-- Use a role-by-scope test matrix covering organization, school and campus
-  administrators, staff, teachers, students and guardians. For each applicable
-  path, assert allowed and denied reads and writes, including forged IDs,
-  exports/downloads, stale sessions and revoked assignments.
-- Review accounts whose assignments were deleted before the managed-role
-  migration: their previous revocations cannot be inferred automatically.
-- Retain flag-off behavior until a separately approved rollout. Resolve the
-  Windows Prisma engine-lock and standalone packaging issues before relying
-  on a clean production build.
+Work proceeds on these unless changed.
 
-### 2. School-owned identity and campus relationships
+| Topic | Assumption | Needed by |
+| --- | --- | --- |
+| Fees | Not at launch; the finance page stays a simple ledger | Go-live |
+| Language | English only | Phase 1 |
+| School week | Monday to Friday | Phase 3 |
+| Attendance | Homeroom teacher takes a daily register | Phase 4 |
+| Sign-in | Single sign-on for staff and students; email and password for parents | Phase 6 |
+| Grading types | Descriptors, score scale and criteria, all set up as configuration | Phase 1 |
+| Programme text | The school supplies descriptors; no copied IB or Cambridge text | Phase 1 |
 
-- Design stable school-owned student, teacher and parent identities and
-  dated campus relationships. Keep authorization distinct from identity:
-  campus visibility must be based on approved roles and relationships.
-- Design atomic person-code issuance after the numbering policy is approved.
-  Preserve existing internal identifiers and decide how to retain old codes.
-- Use expand, backfill, verify and contract migrations. Preserve guardian
-  links, existing IDs and history; identify duplicate or inconsistent records
-  for review rather than silently merging them.
-- Test simultaneous code issuance, membership changes and users with multiple
-  roles or campuses. Update directly dependent creation and access paths.
+## Done means (every phase)
 
-### 3. Transfers and history
+- Each new page is listed in `PAGE_ACCESS` or is a registered resource. An
+  unlisted page is open to every signed-in role.
+- Server actions and queries check role and record access, with tests for both
+  allowed and denied cases.
+- Typecheck, lint, unit tests and the affected integration suites pass. New
+  screens are tried in a browser as each role that uses them.
+- Migrations are tested on a database that already holds data.
 
-- Design authorized same-school campus transfers, including enrollment dates,
-  destination class and programme eligibility, audit and permissions.
-- Preserve the person identity and code, historical attendance, results and
-  finance records. Define access to former-campus history explicitly.
-- Cross-school identity and transfer are separate decisions, not assumed
-  supported. Do not erase or reassign historical records.
+## Full-stack review (2026-12-22)
 
-### 4. Academic master data and campus offerings
+Checked on the demo data. Students and parents could not open another student's
+record, and teachers could not open admin pages or a student outside their
+classes. The production Docker image builds.
 
-- Review school-wide programme, grade and subject catalogues. Model applicable
-  grades, programme offerings and local customization according to the agreed
-  policy; existing grades and subjects are campus-owned.
-- Preserve year-specific campus offerings, inherited school defaults and
-  completed-year locks. Existing completed-year backfills are marked
-  `historicalEstimate`, not represented as reconstructed history.
-- Maintain one programme per enrollment. Decide versioning and reporting
-  periods before changing historical programme definitions.
-- Before expanding the schema, document the source of truth and migration or
-  coexistence behavior for legacy classes, timetable lessons and results versus
-  academic enrollments, sections, lessons and assessments. Do not cut over or
-  duplicate writes without an approved reconciliation strategy.
+### Sign-in and security
 
-### 5. Delivery, assessment and reporting
+Fixed on 2026-12-22, with tests:
 
-- Keep campus/year-specific homerooms, subject sections, enrollments, teacher
-  assignments, units, lessons, timetables, attendance and assessments.
-- If approved, introduce versioned school templates for subjects, units and
-  lessons with separate campus delivery instances. Define whether changes
-  propagate; never silently rewrite historical results.
-- Scope curriculum-specific standards, grading, assessment criteria,
-  moderation, report cards, transcripts and promotion in agreed increments.
-  Existing grading snapshots must retain their historical meaning.
-- Inventory legacy and new academic records; design an explicit migration or
-  coexistence strategy. Do not assume legacy lessons already map to sections.
+- Changing the `X-Forwarded-For` header avoided the five-attempt limit, and
+  simultaneous guesses were not counted. An account now allows ten attempts in
+  15 minutes from anywhere. The cost: someone who knows an email address can
+  lock that account for 15 minutes.
+- A plain form sign-in with `next=/\host` redirected to another site.
+- Pages now send a content security policy, anti-framing headers and, in
+  production, HSTS. The policy still allows inline scripts; per-request nonces
+  would tighten it.
 
-### 6. Administration and UI, subject to approval
+Open:
 
-- Plan school and campus administration, identity and membership workflows,
-  transfers, offering management, catalogue management and academic screens.
-- Preserve existing workflows until each replacement has an approved design,
-  authorization, migration plan and role-by-role browser coverage.
-- Integrate existing settings screens with the approved inheritance and
-  override rules; enforce school-owned branding on the server.
+- A password reset does not end existing sessions (phase 2).
+- Attempt counts are held in one server process and reset on restart.
 
-### 7. Security, integrity and operational readiness
+### Existing screens (fix in phase 0, same design)
 
-- Test all roles, forged IDs, revoked access, shared guardians and teachers,
-  transfers, exports, downloads and background operations.
-- Keep authorization assertions explicit in the test matrix: same-scope access
-  succeeds; cross-organization, cross-school and unauthorized cross-campus
-  access fails for reads and writes; revoked and disabled users lose access.
-  Exercise both multi-tenant flag states and context changes.
-- Strengthen database constraints and audit trails where necessary; evaluate
-  PostgreSQL row-level security as defense in depth, including pooled
-  connections, migrations and jobs. Do not treat indexes or RLS alone as a
-  substitute for application authorization.
-- Prepare monitoring, backup and tested restore procedures, audit review and
-  deployment/rollback plans before using real student data.
+- Fixed: searching the archived student list switched to active students.
+- List page numbers stop at 7.
+- The finance chart always says "Demonstration data".
+- Search boxes and many Curricula and Finance inputs have no accessible label.
+- There are no custom error or not-found pages; adding them needs the owner's
+  approval because they are new screens.
 
-### 8. Performance and scaling
+### Data (fix with the phase that uses it)
 
-- Establish a baseline on **isolated** databases with representative numbers of
-  organizations, schools, campuses, students, teachers, years and historical
-  records. Agree workload, concurrent users and measurable targets first.
-- Measure student/teacher searches, programme offerings, attendance, results,
-  reports and exports. Capture response-time percentiles, throughput, error
-  rates, database utilization and connection-pool behavior.
-- Inspect representative PostgreSQL query plans and timings. Add or adjust
-  indexes only where measurement supports them; account for write and storage
-  costs. Indexes improve access speed, not authorization.
-- Paginate or use scoped search for large lists and dropdowns. Test normal and
-  large campuses, concurrent activity and background jobs.
-- Repeat measurements after the identity and academic schema changes; compare
-  against the agreed baseline and targets and record regressions.
+- `Result` has no index beyond its key, and `Attendance` has none by student.
+- Money and scores are floating point.
+- Curriculum and programme changes are not audited (phase 1.2).
 
-## Migration and release gates
+### Operations (phase 6)
 
-1. Use dedicated test databases; do not reset shared databases or delete files
-   without approval. Preserve existing worktree changes.
-2. For each phase, run relevant unit, integration, migration and browser
-   tests, typecheck and lint. Include flag-on and flag-off regression tests
-   where applicable.
-3. Before applying any migration to the shared database, obtain explicit
-   approval, verify a backup and tested recovery procedure, inspect existing
-   data and run a rehearsal on an isolated copy.
-4. Roll out incrementally with monitoring and a documented recovery plan.
-   Treat the product as not production-ready until security, migration,
-   operational and performance gates pass.
+- The backup script is Windows-only and aimed at the local container. Production
+  runs on Linux and has no scheduled backup or restore procedure.
+- The production compose file has no HTTPS in front of the app.
+- The only browser test covers the parked context selector (5 tests, passing).
+- Errors go to the console only; there is no monitoring.
 
-## Review and next step
+## Phases
 
-The earlier 29-43 day estimate is not a commitment: curriculum-specific
-assessment, reporting, identity migration and UI scope need further decisions
-before a credible estimate. Start by confirming the people/access, numbering
-and UI decisions. First reconcile and verify the existing foundation on an
-isolated database; then design the identity migration and test it in isolation.
-Do not apply pending migrations to the shared database without explicit
-approval and the release gates above. Performance baselining can begin
-independently and should be repeated after the redesign.
+### 0. Secure the base
+
+- Fix the remaining existing-screen findings above, with tests.
+- Add a private Git remote and push, so work is backed up and CI runs.
+- Merge `multi-tenant-phase0` into `main`.
+- Run the browser suite on the remote and add single-school browser tests.
+
+**Done when:** `main` passes CI on the remote.
+
+### 1. School setup (current)
+
+Only a system administrator account is needed. Every step has an API under
+`/api/v1/setup` that answers with JSON status codes.
+
+| Step | Delivers | Status |
+| --- | --- | --- |
+| 1.1 | School profile; academic years and terms | Done |
+| 1.2 | Programmes and grade levels, including the national curriculum | Next |
+| 1.3 | Subject groups, subjects and levels | |
+| 1.4 | Grading types and scales for each programme | |
+| 1.5 | Report structure and a readiness check | |
+
+- A subject name can be used once per programme. Today it can exist only once in
+  the school.
+- A year's framework is frozen once marks exist; later changes apply to the next
+  year.
+- Start from editable templates and check them against current IB and Cambridge
+  guides.
+
+**Done when:** each offered programme has grades, subjects, a grading method and
+a report structure, and the current year has terms.
+
+### 2. People
+
+- Users, programme coordinators, teacher job titles and departments.
+- Students and guardians, with relationship, emergency contacts and medical
+  notes visible only to those who need them.
+- CSV import with preview, row errors and duplicate detection.
+- Change own password; a reset signs out other sessions.
+
+### 3. Teaching structure
+
+- Homerooms, subject sections, teacher assignments and student enrollment in
+  bulk, with HL/SL set per student.
+
+### 4. Daily work
+
+- Register and mark entry for a whole group, with duplicate protection.
+
+### 5. Reports
+
+- Comments, publishing and printable reports. A published report is stored as a
+  copy.
+
+### 6. Go live
+
+- Single sign-on, invitations (pilot group first) and HTTPS deployment with the
+  production bootstrap.
+- Tested backup restore, dependency advisories reviewed (5 high, 1 moderate on
+  2026-12-22) and an agreed data access and retention policy.
+
+### Later
+
+- Year promotion (needed before the first school year ends), bell schedule,
+  fees, notifications, external system sync and Khmer.

@@ -1,0 +1,237 @@
+import { before, after, test } from "node:test";
+import assert from "node:assert/strict";
+import { PrismaClient } from "@prisma/client";
+import { SignJWT } from "jose";
+
+const database = new URL(process.env.DATABASE_URL).pathname.slice(1);
+if (!/^edupro_setup_test_[a-f0-9]{12}$/.test(database)) throw new Error("Use a dedicated setup test database.");
+const base = process.env.BASE ?? "http://127.0.0.1:31773";
+const prisma = new PrismaClient();
+const now = Date.now();
+const schoolPath = "/api/v1/setup/school";
+const calendarPath = "/api/v1/setup/calendar";
+let school, admin, teacher, otherYear, otherProgramme, adminCookie, teacherCookie;
+
+async function cookieFor(user, role = user.role) {
+  const token = await new SignJWT({
+    uid: user.id,
+    name: user.name,
+    email: user.email,
+    role,
+    schoolId: user.schoolId,
+    campusId: user.campusId,
+    profileId: null,
+  })
+    .setProtectedHeader({ alg: "HS256" })
+    .setExpirationTime("1h")
+    .sign(new TextEncoder().encode(process.env.AUTH_SECRET));
+  return `edupro_session=${token}`;
+}
+
+async function call(path, { cookie, method = "GET", body, headers = {} } = {}) {
+  const response = await fetch(base + path, {
+    method,
+    redirect: "manual",
+    headers: {
+      ...(cookie ? { cookie } : {}),
+      ...(body ? { "content-type": "application/json", origin: base } : {}),
+      ...headers,
+    },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  return { status: response.status, ...(await response.json()) };
+}
+
+const command = (body) => call(calendarPath, { cookie: adminCookie, method: "POST", body });
+const patch = (body) => call(schoolPath, { cookie: adminCookie, method: "PATCH", body });
+const years = async () => (await call(calendarPath, { cookie: adminCookie })).data.years;
+
+/** Submits one of the calendar screen's forms, found by its unique hidden field. */
+async function submitForm(marker, values) {
+  const path = "/admin/academic-calendar";
+  const html = await (await fetch(base + path, { headers: { cookie: adminCookie } })).text();
+  const end = html.indexOf(`name="${marker}"`);
+  assert.notEqual(end, -1, `Missing ${marker}`);
+  const data = new FormData();
+  for (const [tag, name] of html
+    .slice(html.lastIndexOf("<form", end), end)
+    .matchAll(/<input[^>]*name="(\$ACTION_[^"]+)"[^>]*>/g)) {
+    const raw = tag.match(/value="([^"]*)"/)?.[1] ?? "";
+    data.set(
+      name,
+      raw
+        .replace(/&quot;/g, '"')
+        .replace(/&#x27;/g, "'")
+        .replace(/&amp;/g, "&"),
+    );
+  }
+  for (const [key, value] of Object.entries(values)) data.set(key, value);
+  const response = await fetch(base + path, {
+    method: "POST",
+    headers: { cookie: adminCookie },
+    body: data,
+    redirect: "manual",
+  });
+  assert.equal(response.status, 303);
+  return new URL(response.headers.get("location"), base).searchParams;
+}
+
+before(async () => {
+  school = await prisma.school.create({
+    data: { name: "Setup School", settings: { theme: "purple", schoolProfile: { ibCode: "000111" } } },
+  });
+  const campus = await prisma.campus.create({ data: { schoolId: school.id, name: "Main", code: "MAIN" } });
+  const user = (role, extra = {}) =>
+    prisma.user.create({
+      data: {
+        schoolId: school.id,
+        name: role,
+        email: `${role}-${now}@test.invalid`,
+        passwordHash: "x",
+        role,
+        ...extra,
+      },
+    });
+  admin = await user("SUPER_ADMIN");
+  teacher = await user("TEACHER", { campusId: campus.id });
+
+  const other = await prisma.school.create({ data: { name: "Other School" } });
+  otherYear = await prisma.academicYear.create({
+    data: {
+      schoolId: other.id,
+      name: "Other year",
+      startDate: new Date("2030-08-01"),
+      endDate: new Date("2031-06-30"),
+    },
+  });
+  const curriculum = await prisma.curriculum.create({ data: { schoolId: other.id, code: "IB", name: "IB" } });
+  otherProgramme = await prisma.programme.create({
+    data: { curriculumId: curriculum.id, code: "PYP", name: "PYP", gradeFrom: 1, gradeTo: 5 },
+  });
+
+  adminCookie = await cookieFor(admin);
+  teacherCookie = await cookieFor(teacher);
+});
+
+after(async () => prisma.$disconnect());
+
+test("signed-out, non-admin and forged sessions get a status code and no data", async () => {
+  for (const path of [schoolPath, calendarPath, "/api/academic"]) {
+    assert.equal((await call(path)).status, 401, path);
+  }
+  for (const path of [schoolPath, calendarPath]) {
+    assert.equal((await call(path, { cookie: teacherCookie })).status, 403, path);
+    assert.equal((await call(path, { cookie: await cookieFor(teacher, "SUPER_ADMIN") })).status, 401, path);
+  }
+  const write = await call(schoolPath, { cookie: teacherCookie, method: "PATCH", body: { name: "Taken over" } });
+  assert.equal(write.status, 403);
+  assert.equal((await prisma.school.findUniqueOrThrow({ where: { id: school.id } })).name, "Setup School");
+});
+
+test("changes from another origin or without JSON are refused", async () => {
+  for (const headers of [{ origin: "http://evil.example" }, { "content-type": "text/plain" }]) {
+    const response = await call(schoolPath, { cookie: adminCookie, method: "PATCH", body: { name: "X" }, headers });
+    assert.equal(response.status, 403);
+  }
+});
+
+test("the school profile updates only the fields sent and keeps other settings", async () => {
+  const saved = await patch({ name: "New name", address: "1 Riverside", timezone: "Asia/Bangkok" });
+  assert.equal(saved.status, 200);
+  assert.deepEqual(
+    [saved.data.name, saved.data.address, saved.data.timezone, saved.data.currency],
+    ["New name", "1 Riverside", "Asia/Bangkok", "USD"],
+  );
+  assert.equal((await patch({ city: "Phnom Penh" })).data.address, "1 Riverside");
+
+  const stored = await prisma.school.findUniqueOrThrow({ where: { id: school.id } });
+  assert.equal(stored.settings.theme, "purple");
+  assert.equal(stored.settings.schoolProfile.ibCode, "000111");
+  assert.equal(await prisma.auditLog.count({ where: { schoolId: school.id, entity: "school" } }), 2);
+});
+
+test("invalid school details are rejected", async () => {
+  for (const body of [
+    {},
+    { name: " " },
+    { timezone: "Nowhere/City" },
+    { primaryColor: "red" },
+    { logoUrl: "javascript:alert(1)" },
+    { modules: {} },
+  ]) {
+    assert.equal((await patch(body)).status, 400, JSON.stringify(body));
+  }
+});
+
+test("years and terms follow the calendar rules", async () => {
+  const dates = { name: "2030-2031", startDate: "2030-08-01", endDate: "2031-06-30" };
+  assert.equal((await command({ action: "create-year", ...dates, endDate: "2030-07-01" })).status, 400);
+  assert.equal((await command({ action: "create-year", ...dates, startDate: "2030-02-31" })).status, 400);
+  assert.equal((await command({ action: "create-year", ...dates, programmeId: otherProgramme.id })).status, 400);
+  const created = await command({ action: "create-year", ...dates });
+  assert.equal(created.status, 201);
+  const yearId = created.data.id;
+
+  const term = { action: "create-term", yearId, name: "Term 1", startDate: "2030-08-01", endDate: "2030-12-15" };
+  const first = await command(term);
+  assert.equal(first.status, 201);
+  assert.equal(
+    (await command({ ...term, name: "Overlap", startDate: "2030-12-01", endDate: "2031-01-30" })).status,
+    409,
+  );
+  assert.equal(
+    (await command({ ...term, name: "Outside", startDate: "2031-07-01", endDate: "2031-07-30" })).status,
+    409,
+  );
+  assert.equal((await command({ action: "update-year", yearId, ...dates, startDate: "2030-09-01" })).status, 409);
+
+  assert.equal((await command({ action: "start-year", yearId, confirm: true })).status, 409);
+  assert.equal((await command({ action: "set-current-year", yearId })).status, 200);
+  assert.equal((await command({ action: "start-year", yearId, confirm: true })).status, 200);
+
+  const change = {
+    action: "update-term",
+    termId: first.data.id,
+    name: "Term 1",
+    startDate: "2030-08-02",
+    endDate: "2030-12-15",
+  };
+  assert.equal((await command(change)).status, 409);
+  assert.equal((await command({ ...change, correctionReason: "Holiday moved by the school" })).status, 200);
+
+  const [year] = await years();
+  assert.equal(year.current, true);
+  assert.deepEqual(
+    year.terms.map((t) => [t.name, t.startDate.slice(0, 10)]),
+    [["Term 1", "2030-08-02"]],
+  );
+});
+
+test("another school's calendar cannot be seen or changed", async () => {
+  assert.ok((await years()).every((year) => year.id !== otherYear.id));
+  for (const body of [
+    { action: "set-current-year", yearId: otherYear.id },
+    { action: "create-term", yearId: otherYear.id, name: "T", startDate: "2030-09-01", endDate: "2030-10-01" },
+    { action: "update-year", yearId: otherYear.id, name: "Changed", startDate: "2030-08-01", endDate: "2031-06-30" },
+  ]) {
+    assert.equal((await command(body)).status, 404, body.action);
+  }
+  assert.equal((await prisma.academicYear.findUniqueOrThrow({ where: { id: otherYear.id } })).name, "Other year");
+});
+
+test("the calendar screen still saves through the same rules", async () => {
+  const values = { name: "2032-2033", startDate: "2032-08-01", endDate: "2033-06-30" };
+  assert.equal((await submitForm("create_year", values)).get("saved"), "1");
+  const year = await prisma.academicYear.findFirstOrThrow({ where: { schoolId: school.id, name: "2032-2033" } });
+
+  const term = { name: "Term 1", startDate: "2032-08-01", endDate: "2032-12-15" };
+  assert.equal((await submitForm(`term_${year.id}`, term)).get("saved"), "1");
+  const rejected = await submitForm(`term_${year.id}`, { ...term, name: "Term 2" });
+  assert.equal(rejected.get("error"), "Terms in the same year cannot overlap.");
+  const duplicate = await submitForm(`term_${year.id}`, {
+    name: "Term 1",
+    startDate: "2033-01-01",
+    endDate: "2033-02-01",
+  });
+  assert.equal(duplicate.get("error"), "A term with that name already exists.");
+});

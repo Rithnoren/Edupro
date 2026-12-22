@@ -139,6 +139,36 @@ The new subject-section backend uses years and optional task terms. Legacy
 lessons, attendance and results remain separate and are not filtered by the
 calendar.
 
+### School setup API
+
+For the future front end, in single-school mode only (404 in multi-tenant mode).
+It uses the sign-in cookie and is limited to global admins. Signed-out calls get
+401, other roles 403; no API call redirects to the sign-in page. Changes need the
+same origin and `Content-Type: application/json`.
+
+| Request                       | Body                                                                                                                                                      |
+| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/v1/setup/school`    |                                                                                                                                                           |
+| `PATCH /api/v1/setup/school`  | Any of `name`, `timezone`, `currency`, `logoUrl`, `primaryColor`, `accentColor`, `address`, `address2`, `city`, `state`, `postalCode`, `country`, `phone` |
+| `GET /api/v1/setup/calendar`  | Returns `years`, each with its `terms`                                                                                                                    |
+| `POST /api/v1/setup/calendar` | One `action`, below                                                                                                                                       |
+
+| `action`                                   | Fields                                                 |
+| ------------------------------------------ | ------------------------------------------------------ |
+| `create-year`                              | `name`, `startDate`, `endDate`, optional `programmeId` |
+| `update-year`                              | `yearId`, `name`, `startDate`, `endDate`               |
+| `set-current-year`, `clear-programme-year` | `yearId`                                               |
+| `start-year`                               | `yearId`, `confirm: true`                              |
+| `create-term`                              | `yearId`, `name`, `startDate`, `endDate`               |
+| `update-term`                              | `termId`, `name`, `startDate`, `endDate`               |
+
+Dates are `YYYY-MM-DD`. After a year starts, changing its dates or terms also
+needs `correctionReason` (10–500 characters). The calendar screen and this API
+share `src/lib/setup/calendar.ts`, so the rules are the same.
+
+The integration test `scripts/setup-api.test.mjs` needs a database named
+`edupro_setup_test_<12 hex>` and a server on port 31773.
+
 ### Academic structure backend
 
 After applying migrations and regenerating Prisma Client, the authenticated
@@ -403,7 +433,7 @@ The old `/list/...` addresses redirect to the new ones (for example `/list/teach
 
 ## Architecture
 
-- **Authentication** – email + bcrypt password, signed JWT in an HttpOnly cookie ([`src/lib/auth/session.ts`](src/lib/auth/session.ts)), login rate-limiting, 8h sessions.
+- **Authentication** – email + bcrypt password, signed JWT in an HttpOnly cookie ([`src/lib/auth/session.ts`](src/lib/auth/session.ts)), login rate-limiting (5 tries per client and 10 per account in 15 minutes, [`src/lib/auth/login-limit.ts`](src/lib/auth/login-limit.ts)), 8h sessions. Security headers, including the content security policy, are set in [`next.config.ts`](next.config.ts); allow any new external script, style or connection there.
 - **Middleware** ([`src/middleware.ts`](src/middleware.ts)) – verifies the session on every request, enforces role-based route access ([`src/lib/auth/permissions.ts`](src/lib/auth/permissions.ts)), adds security headers.
 - **One school, one campus** – `School` → `Campus`. The app uses the school's first active campus; every record keeps its `campusId`, so multiple campuses can be added later. Other existing campus rows stay in the database but are hidden. Use _School Profile_ for the contact details and _Grades & Levels_ to manage the year groups. Only global admins create or manage global and campus admins. Existing sessions are signed out when their account is disabled or its role changes.
 - **Data boundaries** – students, classes, subjects, teaching activities, attendance, results and transactions belong to the campus. Academic years are school-wide or programme-specific. Curricula, programme settings and grading boundaries are school-wide. Database foreign keys do not enforce every cross-table campus consistency rule, so imports and direct database edits must preserve these boundaries.- **Student archival** – administrators can archive and restore students from the Students list. Archiving preserves their student record, results, attendance and transfer history, removes them from active rosters and disables their login; linked parents retain access to history. Restoring returns the student to their previous login-enabled state. Database restrictions prevent indirect deletion of student history through account, student or assessment deletion, but authorised users can still directly delete individual result and attendance records.

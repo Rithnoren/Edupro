@@ -14,6 +14,13 @@ export async function middleware(req: NextRequest) {
 
   if (!session) {
     if (isPublic) return NextResponse.next();
+    // API clients need a status code, not the sign-in page. Logout is a browser navigation.
+    if (pathname.startsWith("/api/") && pathname !== "/api/logout") {
+      return NextResponse.json(
+        { error: "Sign in required." },
+        { status: 401, headers: { "Cache-Control": "no-store" } },
+      );
+    }
     const url = new URL("/login", req.url);
     if (pathname !== "/") url.searchParams.set("next", pathname);
     return NextResponse.redirect(url);
@@ -31,11 +38,7 @@ export async function middleware(req: NextRequest) {
   // Always overwrite: getCtx trusts this header, so a client-supplied one must never pass through.
   const headers = new Headers(req.headers);
   headers.set("x-pathname", pathname);
-  const res = NextResponse.next({ request: { headers } });
-  res.headers.set("X-Frame-Options", "DENY");
-  res.headers.set("X-Content-Type-Options", "nosniff");
-  res.headers.set("Referrer-Policy", "same-origin");
-  return res;
+  return NextResponse.next({ request: { headers } });
 }
 
 export const config = {

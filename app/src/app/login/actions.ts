@@ -7,6 +7,8 @@ import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { multiTenantEnabled } from "@/lib/tenancy/flag";
 import { contextCookie, userContexts } from "@/lib/tenancy/select";
+import { createLoginLimiter } from "@/lib/auth/login-limit";
+import { safeRedirectPath } from "@/lib/auth/safe-redirect";
 import {
   REMEMBERED_SESSION_MAX_AGE_SECONDS,
   SESSION_COOKIE,
@@ -14,23 +16,8 @@ import {
   signSession,
 } from "@/lib/auth/session";
 
-const attempts = new Map<string, { count: number; reset: number }>();
-const MAX_ATTEMPTS = 5;
-const WINDOW_MS = 15 * 60 * 1000;
+const limiter = createLoginLimiter();
 const DUMMY_HASH = "$2b$10$CwTycUXWue0Thq9StjUM0uJ8.zJrCZ6e4dQmGv4Z6h7n7yUo9f6hK";
-
-function limited(key: string) {
-  const now = Date.now();
-  const e = attempts.get(key);
-  if (!e || e.reset < now) return false;
-  return e.count >= MAX_ATTEMPTS;
-}
-function fail(key: string) {
-  const now = Date.now();
-  const e = attempts.get(key);
-  if (!e || e.reset < now) attempts.set(key, { count: 1, reset: now + WINDOW_MS });
-  else e.count++;
-}
 
 const schema = z.object({ email: z.string().email(), password: z.string().min(1) });
 
@@ -55,8 +42,7 @@ export async function loginAction(formData: FormData) {
   const { email, password } = parsed.data;
 
   const ip = (await headers()).get("x-forwarded-for") ?? "local";
-  const key = `${ip}|${email}`;
-  if (limited(key)) redirect(failUrl("locked"));
+  if (!limiter.allow(ip, email)) redirect(failUrl("locked"));
 
   const user = await prisma.user.findUnique({
     where: { email },
@@ -70,10 +56,9 @@ export async function loginAction(formData: FormData) {
     (user.role === "STUDENT" && user.student?.archivedAt) ||
     (schoolId && user.schoolId !== schoolId)
   ) {
-    fail(key);
     redirect(failUrl("invalid"));
   }
-  attempts.delete(key);
+  limiter.clear(ip, email);
 
   await prisma.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } });
   const token = await signSession(
@@ -97,5 +82,5 @@ export async function loginAction(formData: FormData) {
       (await cookies()).set(context.name, context.value, context.options);
     }
   }
-  redirect(next.startsWith("/") && !next.startsWith("//") ? next : "/");
+  redirect(safeRedirectPath(next));
 }

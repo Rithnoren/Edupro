@@ -59,6 +59,7 @@ jobs:
           - { name: snapshot, script: scripts/grade-snapshot-integration.test.mjs, port: 0, flag: "false", seed: true }
           - { name: offering, script: scripts/campus-offerings.test.mjs, port: 31771, flag: "false", seed: false }
           - { name: tenancy, script: scripts/tenancy-integration.test.mjs, port: 31769, flag: "true", seed: true }
+          - { name: setup, script: scripts/setup-api.test.mjs, port: 31773, flag: "false", seed: false }
     env:
       AUTH_SECRET: ci-only-secret-ci-only-secret-0123456789
       COOKIE_SECURE: "false"

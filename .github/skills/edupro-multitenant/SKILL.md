@@ -1,9 +1,11 @@
 ---
 name: edupro-multitenant
-description: Guidance for designing and implementing multi-organization, multi-school and multi-campus features in the Schoolama/edupro K-12 system, including scoped access, settings inheritance, school-owned branding and IB/Cambridge/National/IEYC programmes. Use when changing tenancy, roles, campus context, settings, curricula, enrollment or migrations.
+description: PARKED. Reference for the multi-organization, multi-school and multi-campus code in Schoolama/edupro. The product is now one school with one campus, so use this only when a task touches MULTI_TENANT_ENABLED, src/lib/tenancy, scoped role assignments, context selection or settings inheritance, or when the owner resumes multi-campus work.
 ---
 
 # edupro multi-tenant K-12 skill
+
+**Parked on 2026-12-22.** `app/docs/plan` is the current plan and takes priority over the target model, scope and delivery phases below. Do not extend or delete the multi-tenant code; keep its tests passing.
 
 ## Stack and layout
 - Next.js 15 (App Router), TypeScript, Tailwind 4, Prisma 6, PostgreSQL. App lives in `app/`.
