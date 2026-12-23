@@ -1,4 +1,4 @@
-FROM node:22-alpine AS deps
+FROM node:26-alpine AS deps
 WORKDIR /app
 RUN apk add --no-cache openssl
 COPY package.json package-lock.json ./
@@ -14,7 +14,7 @@ COPY prisma ./prisma
 RUN npx prisma generate
 CMD ["sh", "-c", "npx prisma migrate deploy && npx tsx prisma/seeds/bootstrap.ts"]
 
-FROM node:22-alpine AS runner
+FROM node:26-alpine AS runner
 WORKDIR /app
 RUN apk add --no-cache openssl
 ENV NODE_ENV=production PORT=3000 HOSTNAME=0.0.0.0
