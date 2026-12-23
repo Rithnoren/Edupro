@@ -6,6 +6,9 @@ import { CURRICULA } from "./curricula";
 
 const prisma = new PrismaClient();
 
+// Same names as src/lib/academic/early-years-grades.ts; the setup image only contains the prisma folder.
+const EARLY_YEARS_NAMES: Record<number, string> = { [-2]: "Nursery", [-1]: "Pre-K", [0]: "Kindergarten" };
+
 async function main() {
   if (await prisma.school.count()) {
     console.log("Already initialised, skipping bootstrap.");
@@ -26,8 +29,18 @@ async function main() {
   const campus = await prisma.campus.create({
     data: { schoolId: school.id, code: "MAIN", name: process.env.CAMPUS_NAME || "Main Campus" },
   });
+  // Every level a programme covers, so none is offered without somewhere to enrol students.
+  const levels = new Set(
+    CURRICULA.flatMap((c) =>
+      c.programmes.flatMap((p) => Array.from({ length: p.gradeTo - p.gradeFrom + 1 }, (_, i) => p.gradeFrom + i)),
+    ),
+  );
   await prisma.grade.createMany({
-    data: Array.from({ length: 12 }, (_, i) => ({ campusId: campus.id, level: i + 1, name: `Grade ${i + 1}` })),
+    data: [...levels].map((level) => ({
+      campusId: campus.id,
+      level,
+      name: EARLY_YEARS_NAMES[level] ?? `Grade ${level}`,
+    })),
   });
   for (const c of CURRICULA) {
     const cur = await prisma.curriculum.create({ data: { schoolId: school.id, code: c.code, name: c.name } });

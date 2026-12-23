@@ -76,6 +76,8 @@ export async function startYear(actor: SetupActor, yearId: string) {
     if (!year) throw new SetupError("Academic year not found.", 404);
     if (!year.current) throw new SetupError("Set this year as current before starting it.", 409);
     if (year.startedAt) throw new SetupError("This year has already started.", 409);
+    if (!(await tx.academicTerm.count({ where: { academicYearId: year.id } })))
+      throw new SetupError("Add at least one term before starting the year.", 409);
     const startedAt = new Date();
     await tx.academicYear.update({ where: { id: year.id }, data: { startedAt } });
     await tx.auditLog.create({

@@ -1,6 +1,7 @@
 import { Prisma, type LevelTerm } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { EARLY_YEARS } from "@/lib/academic/early-years-grades";
+import { defaultLevelName, levelLabel } from "@/lib/academic/level-labels";
 import { programmeCatalog } from "@/lib/academic/programme-catalog";
 import { programmeDefaults } from "@/lib/academic/programme-defaults";
 import { programmeRangeConflict } from "@/lib/academic/programme-availability";
@@ -16,16 +17,9 @@ export const MAX_LEVEL = 13;
 const serializable = { isolationLevel: Prisma.TransactionIsolationLevel.Serializable };
 const inactiveCurriculum = "Activate the curriculum in Curricula & Grading before enabling this programme.";
 
-const defaultName = (level: number) => EARLY_YEARS.find((group) => group.level === level)?.name ?? `Grade ${level}`;
-
-/** How a programme shows a level: "Year 7" or "Grade 7", unless the school has given the level its own name. */
-export function levelLabel(term: LevelTerm, level: number, name: string = defaultName(level)) {
-  return level > 0 && name === `Grade ${level}` ? `${term === "YEAR" ? "Year" : "Grade"} ${level}` : name;
-}
-
 async function createLevels(tx: Prisma.TransactionClient, campusIds: string[], levels: number[]) {
   await tx.grade.createMany({
-    data: campusIds.flatMap((campusId) => levels.map((level) => ({ campusId, level, name: defaultName(level) }))),
+    data: campusIds.flatMap((campusId) => levels.map((level) => ({ campusId, level, name: defaultLevelName(level) }))),
     skipDuplicates: true,
   });
 }
@@ -43,7 +37,6 @@ async function createProgrammeLevels(
   schoolId: string,
   curriculumCode: string,
   range: Range,
-  allLevels: boolean,
 ) {
   if (curriculumCode === "EARLY_YEARS") {
     const campuses = await tx.campus.findMany({ where: { schoolId, active: true }, select: { id: true } });
@@ -52,7 +45,7 @@ async function createProgrammeLevels(
       campuses.map((campus) => campus.id),
       EARLY_YEARS.map((group) => group.level),
     );
-  } else if (allLevels) {
+  } else {
     const campus = await firstCampus(tx, schoolId);
     const from = Math.max(MIN_LEVEL, range.gradeFrom);
     const to = Math.min(MAX_LEVEL, range.gradeTo);
@@ -73,8 +66,6 @@ export type NewProgramme = {
   active?: boolean;
   range?: Range | null;
   levelTerm?: LevelTerm;
-  /** Also create any level in the range that the school does not have yet. */
-  createLevels?: boolean;
 };
 
 export async function createProgramme(actor: SetupActor, input: NewProgramme) {
@@ -105,8 +96,7 @@ export async function createProgramme(actor: SetupActor, input: NewProgramme) {
         ...range,
       },
     });
-    if (programme.active)
-      await createProgrammeLevels(tx, actor.schoolId, group.code, range, input.createLevels ?? false);
+    if (programme.active) await createProgrammeLevels(tx, actor.schoolId, group.code, range);
     await tx.auditLog.create({
       data: {
         userId: actor.uid,
@@ -136,7 +126,6 @@ export type ProgrammeChanges = {
   range?: Range | null;
   levelTerm?: LevelTerm;
   correctionReason: string | null;
-  createLevels?: boolean;
 };
 
 const audited = (programme: {
@@ -192,14 +181,7 @@ export async function updateProgramme(actor: SetupActor, id: string, changes: Pr
       where: { id },
       data: { name, shortName, active, levelTerm, ...(range ?? {}) },
     });
-    if (active)
-      await createProgrammeLevels(
-        tx,
-        actor.schoolId,
-        programme.curriculum.code,
-        updated,
-        changes.createLevels ?? false,
-      );
+    if (active) await createProgrammeLevels(tx, actor.schoolId, programme.curriculum.code, updated);
     await tx.auditLog.create({
       data: {
         userId: actor.uid,

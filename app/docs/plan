@@ -51,8 +51,28 @@ Open:
 - National curriculum: the country and grading method (needed for step 1.4).
 - "Year 7" and "Grade 7" are stored as the same level. Cambridge Year 7 is
   usually the age of Grade 6; confirm before people are added.
-- The current screens still show level names such as "Grade 7" for Cambridge.
-  The setup API returns "Year 7".
+- The current screens still show a shared level's own name, such as "Grade 7",
+  in class lists and forms. Grades & Levels and Curricula say "Year 7" for
+  Cambridge.
+
+## Setup flow review (2026-12-22)
+
+Walked through on a new school made by the first-run script.
+
+Fixed, with tests:
+
+- The first-run script now creates every level its programmes cover. It created
+  only Grades 1 to 12, leaving Early Years and A Level without levels.
+- Grades & Levels and Curricula say Year or Grade by programme.
+- A year with no terms can no longer be started.
+
+Open:
+
+- All nine programmes are on in a new school; turn off the ones not offered.
+- Nothing lists what is still missing from setup (step 1.5).
+- School and campus addresses are entered in two places, programmes are split
+  over two screens, and forms clear after an error. Settle these in the new front
+  end.
 
 ## Where we are (checked 2026-12-22)
 

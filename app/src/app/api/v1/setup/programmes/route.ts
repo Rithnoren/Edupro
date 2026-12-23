@@ -54,7 +54,6 @@ async function saveProgramme(actor: SetupActor, input: SaveProgramme) {
       range,
       levelTerm,
       correctionReason: input.correctionReason ?? null,
-      createLevels: true,
     });
     return { id: existing.id, created: false };
   }
@@ -70,7 +69,6 @@ async function saveProgramme(actor: SetupActor, input: SaveProgramme) {
     active,
     range,
     levelTerm,
-    createLevels: true,
   });
   return { id: created.id, created: true };
 }

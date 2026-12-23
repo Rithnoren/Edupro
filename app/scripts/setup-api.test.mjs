@@ -2,6 +2,7 @@ import { before, after, test } from "node:test";
 import assert from "node:assert/strict";
 import { PrismaClient } from "@prisma/client";
 import { SignJWT } from "jose";
+import { execFileSync } from "node:child_process";
 
 const database = new URL(process.env.DATABASE_URL).pathname.slice(1);
 if (!/^edupro_setup_test_[a-f0-9]{12}$/.test(database)) throw new Error("Use a dedicated setup test database.");
@@ -77,6 +78,15 @@ async function submitForm(marker, values) {
 }
 
 before(async () => {
+  // The first-run script only acts on an empty database, so it has to run before anything else.
+  execFileSync(process.execPath, ["node_modules/tsx/dist/cli.mjs", "prisma/seeds/bootstrap.ts"], {
+    env: {
+      ...process.env,
+      ADMIN_EMAIL: `first-run-${now}@test.invalid`,
+      ADMIN_PASSWORD: "first-run-password",
+      SCHOOL_NAME: "First Run School",
+    },
+  });
   school = await prisma.school.create({
     data: { name: "Setup School", settings: { theme: "purple", schoolProfile: { ibCode: "000111" } } },
   });
@@ -114,6 +124,19 @@ before(async () => {
 });
 
 after(async () => prisma.$disconnect());
+
+test("the first-run setup creates every level its programmes use", async () => {
+  const firstRun = await prisma.school.findFirstOrThrow({
+    where: { name: "First Run School" },
+    include: { campuses: { include: { grades: true } }, curricula: { include: { programmes: true } } },
+  });
+  const levels = new Map(firstRun.campuses[0].grades.map((grade) => [grade.level, grade.name]));
+  for (const programme of firstRun.curricula.flatMap((curriculum) => curriculum.programmes)) {
+    for (let level = programme.gradeFrom; level <= programme.gradeTo; level++)
+      assert.ok(levels.has(level), `${programme.code} level ${level}`);
+  }
+  assert.deepEqual([levels.get(-2), levels.get(0), levels.get(13)], ["Nursery", "Kindergarten", "Grade 13"]);
+});
 
 test("signed-out, non-admin and forged sessions get a status code and no data", async () => {
   for (const path of [schoolPath, calendarPath, "/api/academic"]) {
@@ -172,6 +195,12 @@ test("years and terms follow the calendar rules", async () => {
   assert.equal(created.status, 201);
   const yearId = created.data.id;
 
+  const start = { action: "start-year", yearId, confirm: true };
+  assert.match((await command(start)).error, /current/);
+  assert.equal((await command({ action: "set-current-year", yearId })).status, 200);
+  const empty = await command(start);
+  assert.deepEqual([empty.status, empty.error], [409, "Add at least one term before starting the year."]);
+
   const term = { action: "create-term", yearId, name: "Term 1", startDate: "2030-08-01", endDate: "2030-12-15" };
   const first = await command(term);
   assert.equal(first.status, 201);
@@ -184,10 +213,7 @@ test("years and terms follow the calendar rules", async () => {
     409,
   );
   assert.equal((await command({ action: "update-year", yearId, ...dates, startDate: "2030-09-01" })).status, 409);
-
-  assert.equal((await command({ action: "start-year", yearId, confirm: true })).status, 409);
-  assert.equal((await command({ action: "set-current-year", yearId })).status, 200);
-  assert.equal((await command({ action: "start-year", yearId, confirm: true })).status, 200);
+  assert.equal((await command(start)).status, 200);
 
   const change = {
     action: "update-term",
@@ -285,6 +311,14 @@ test("programme changes are validated and locked once a year has started", async
   assert.equal((await find("IB", "PYP")).offered, false);
   assert.equal((await save("IB", "MYP")).status, 409);
   assert.equal((await programmeCommand({ action: "set-curriculum", curriculumCode: "IB", active: true })).status, 200);
+});
+
+test("the level screens say Year or Grade as each programme does", async () => {
+  const screen = async (path) => (await fetch(base + path, { headers: { cookie: adminCookie } })).text();
+  const levels = await screen("/admin/grades-levels");
+  for (const text of ["Years 12–13", ">Year 12<", "Grades 1–6", ">Grade 1<", "Nursery – Reception"])
+    assert.ok(levels.includes(text), text);
+  assert.ok((await screen("/admin/curricula")).includes("Years 12–13"));
 });
 
 test("the calendar screen still saves through the same rules", async () => {

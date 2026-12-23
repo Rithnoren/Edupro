@@ -134,6 +134,7 @@ other administrators can view them. Each scope may have one current year, and th
 programme's current year takes precedence over the school-wide one. Using the
 school-wide year again clears the programme's current year.
 Only a global admin can start a year or correct its dates and terms after it starts.
+A year needs at least one term before it can start.
 Terms must fall within their year and cannot overlap.
 The new subject-section backend uses years and optional task terms. Legacy
 lessons, attendance and results remain separate and are not filtered by the
@@ -177,7 +178,8 @@ share `src/lib/setup/calendar.ts`, so the rules are the same.
 | `set-curriculum` | `curriculumCode`, `active`                                                                                                                                 |
 | `save-level`     | `level` (-2 to 13), `name`                                                                                                                                 |
 
-Saving an active programme adds any missing level in its range, up to 13.
+Saving an active programme, here or on the screen, adds any missing level in its
+range, up to 13.
 Cambridge and Edexcel count in years by default, other curricula in grades. A
 level the school has renamed, such as "Reception", keeps that name everywhere.
 The Key Academic Functions screen and this API share
