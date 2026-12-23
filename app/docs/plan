@@ -144,6 +144,59 @@ logged per record.
 - The school time zone (`Asia/Phnom_Penh`) has no daylight saving. Keep the time
   zone on exported events for people elsewhere.
 
+## Grading and gradebook (added 2026-12-23)
+
+From the owner's notes, reviewed against the code.
+
+### Three results, kept apart
+
+| Result | Made by | Notes |
+| --- | --- | --- |
+| Term or report grade | Calculated from marks, then confirmed or overridden by the teacher or coordinator | An override needs a reason and is audited |
+| Predicted grade | The teacher's or coordinator's judgement from mocks, IAs and trends | Never calculated from the class average |
+| Official result | The awarding body (IB, Cambridge, College Board) | Entered or imported; their grade boundaries change between exam sessions |
+
+Weighted categories and points produce school grades only. They do not produce an
+official DP, IGCSE, A Level or AP result.
+
+### Rules
+
+- A programme chooses its method: descriptors, criteria with best-fit judgement,
+  weighted categories, total points or completion only.
+- A scale can differ by subject level. For example, IGCSE Core cannot reach the
+  top grades that Extended can.
+- MYP: the system suggests a criterion level and the teacher decides. Check the
+  guide for how often each criterion must be assessed in a year.
+- Each category states whether it counts. Nothing is counted or left out without
+  showing it.
+- Not marked, missing, excused and zero are four different things.
+- An empty category is left out and the other weights are rescaled; the screen
+  says so.
+- Keep full precision and round once, at the end.
+- Marks are a draft until the teacher releases them to students and parents.
+- Grading rules are frozen for a year once marks exist. A published report or
+  transcript is frozen; changes need an administrator, a reason and an audit
+  record.
+- Learning outcomes and standards can be tagged on tasks for comments, with or
+  without a number.
+- CAS, EE and service use status and reflection, not the gradebook (phase 7).
+
+### What exists today
+
+Grading rules per programme and academic year (method, scales, criteria,
+categories, rounding and the missing-work rule), frozen once marks exist. A mark
+in a subject class gets an automatic grade only for weighted and points methods.
+Also percentage boundaries for the older screens, a task type and maximum score,
+text submissions, one score and comment, and a copy of the scale saved with each
+mark. Missing:
+
+- A mark can only be given to submitted work, so paper tasks and missing work
+  cannot be recorded.
+- A mark is visible to the student and parent as soon as it is entered.
+- Teachers cannot mark by criterion or rubric.
+- Categories, weights, level scales and the missing-work rule are stored but
+  nothing calculates with them yet. There are no term or predicted grades.
+
 ## Setup flow review (2026-12-22)
 
 Walked through on a new school made by the first-run script.
@@ -165,11 +218,11 @@ Open:
 
 ## Where we are (checked 2026-12-23)
 
-- Setup API built: school profile, academic calendar, programmes and levels, and
-  subjects (see the README).
-- Passed on 2026-12-23 with step 1.3: typecheck, lint, 32 unit tests, the setup,
-  campus, academic, grade-snapshot, offering and multi-tenant suites and a
-  production build.
+- Setup API built: school profile, academic calendar, programmes and levels,
+  subjects and grading rules (see the README).
+- Passed on 2026-12-23 with step 1.4: typecheck, lint, 35 unit tests, the setup,
+  campus, academic, grade-snapshot and offering suites and a production build.
+- Last passed on 2026-12-23 with step 1.3: the multi-tenant suite.
 - Last passed on 2026-12-22: the browser suite.
 - Work is on branch `schoolsetting-phase0`, pushed to
   `github.com/Rithnoren/Edupro`. CI runs only on `main` and pull requests, so it
@@ -199,6 +252,9 @@ Work proceeds on these unless changed.
 | --- | --- | --- |
 | Same timetable every week, or a rotation (Day A/B)? | Same week; the data allows rotation | Phase 3 |
 | Attendance daily only, or every period too? | Daily homeroom register is official; period attendance is optional | Phase 4 |
+| Does formative work count toward the term grade? | No; it is recorded and shown | Step 1.4 |
+| Does missing work count as zero? | No; it is flagged until the teacher decides, and blocks publishing | Step 1.4 |
+| Are GPA transcripts needed? | No | Phase 5 |
 | Must DP students record CAS here this school year? | No; if yes, move phase 7 before phase 5 | Phase 3 |
 | Are admissions needed for the next intake? | No | Phase 2 |
 | Make the repository private? | Yes | Now |
@@ -285,8 +341,8 @@ Only a system administrator account is needed. Every step has an API under
 | 1.1 | School profile; academic years and terms | Done |
 | 1.2 | Programmes and grade levels, including the national curriculum | Done |
 | 1.3 | Subject groups, subjects, subject levels and core courses | Done |
-| 1.4 | Grading types and scales for each programme, including MYP criteria | Next |
-| 1.5 | Report structure and a readiness check | |
+| 1.4 | Grading scales, methods, categories and marking rules for each programme | Done |
+| 1.5 | Report structure and a readiness check | Next |
 
 - A subject name is used once per programme.
 - Subject levels are options of a subject (HL or SL, Core or Extended). A
@@ -329,15 +385,19 @@ Build in this order:
 
 1. Attendance and mark entry for a whole group, with duplicate protection.
 2. Unit plans (dates, concepts, standards) and lessons with resources.
-3. Tasks with rubrics or criteria, coursework/IA, file submission and gradebook
-   totals that follow each programme's grading rule.
-4. Class timeline and the deadline clash view.
+3. Tasks with rubrics or criteria, coursework/IA, file and link submission and
+   feedback. Each task says whether it counts.
+4. Gradebook: working totals per term by each programme's rule, mark entry with
+   or without a submission, missing and excused states, and release to students
+   and parents.
+5. Class timeline and the deadline clash view.
 
 File submission needs private file storage with access checks, type and size
 limits and virus scanning.
 
 ### 5. Reports
 
+- Term grades with overrides, predicted grades and official external results.
 - Comments, publishing and printable reports. A published report is stored as a
   copy.
 - Transcripts and graduation credits.

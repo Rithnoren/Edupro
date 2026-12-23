@@ -15,7 +15,7 @@ async function lockedCampus(tx: Tx, actor: SetupActor) {
   return campus.id;
 }
 
-async function schoolProgramme(tx: Tx, schoolId: string, id: string) {
+export async function schoolProgramme(tx: Tx, schoolId: string, id: string) {
   const programme = await tx.programme.findFirst({
     where: { id, curriculum: { schoolId } },
     include: { curriculum: true },
@@ -24,7 +24,7 @@ async function schoolProgramme(tx: Tx, schoolId: string, id: string) {
   return programme;
 }
 
-function requireOffered(programme: Awaited<ReturnType<typeof schoolProgramme>>) {
+export function requireOffered(programme: Awaited<ReturnType<typeof schoolProgramme>>) {
   if (!programme.active || !programme.curriculum.active)
     throw new SetupError("Offer this programme before adding to it.", 409);
 }
@@ -77,6 +77,11 @@ export async function deleteGroup(actor: SetupActor, groupId: string) {
     });
     if (!group) throw new SetupError("Subject group not found.", 404);
     if (group._count.subjects) throw new SetupError("Move or delete the subjects in this group first.", 409);
+    const graded = await tx.gradingScheme.findFirst({
+      where: { rules: { path: ["criteria"], array_contains: [{ subjectGroupId: group.id }] } },
+      select: { programmeId: true },
+    });
+    if (graded) throw new SetupError("Grading criteria use this group.", 409);
     await tx.subjectGroup.delete({ where: { id: group.id } });
     await audit(tx, actor, campusId, {
       action: "delete",

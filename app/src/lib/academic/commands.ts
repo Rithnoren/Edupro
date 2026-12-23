@@ -7,7 +7,7 @@ import { resolveCurrentYear } from "./calendar";
 import { availableCampusProgramme, offeringConflict } from "./programme-availability";
 import { effectiveOffering, validateOfferingRange } from "./campus-offering";
 import { lockAcademicSetup } from "./setup-lock";
-import { programmeWithGrading } from "./effective-grading";
+import { sectionGrading } from "./effective-grading";
 
 type Tx = Prisma.TransactionClient;
 
@@ -897,11 +897,7 @@ export async function executeAcademicCommand(ctx: Ctx, command: AcademicCommand)
             throw new AcademicError("Score exceeds the assessment maximum or no maximum is set.");
           const snapshot = previous
             ? reviseGradeSnapshot(submission.gradeSnapshot, command.score)
-            : makeGradeSnapshot(
-                command.score,
-                maximum,
-                await programmeWithGrading(tx, ctx.schoolId, section.programmeId),
-              );
+            : makeGradeSnapshot(command.score, maximum, await sectionGrading(tx, ctx.schoolId, section));
           row = await tx.taskSubmission.update({
             where: { id: submission.id },
             data: {

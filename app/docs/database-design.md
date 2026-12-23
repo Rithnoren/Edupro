@@ -196,6 +196,7 @@ erDiagram
     Programme o|--o{ Subject : uses
     Programme ||--o{ SubjectGroup : groups
     SubjectGroup o|--o{ Subject : contains
+    Programme ||--o{ GradingScheme : grades
     Teacher }o--o{ Subject : teaches
     Campus ||--o{ Lesson : has
     Subject ||--o{ Lesson : taught
@@ -265,18 +266,19 @@ not declared foreign keys.
 
 ### Grades and academic enrollment
 
-| Table                   | Foreign keys / composite primary key                                                                                                                         | Other stored columns               |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------- |
-| `Grade`                 | `campusId` → `Campus`                                                                                                                                        | `level`, `name`                    |
-| `Class`                 | `campusId` → `Campus`; `gradeId` → `Grade`; `programmeId?` → `Programme`; `supervisorId?` → `Teacher`                                                        | `name`, `capacity`                 |
-| `Subject`               | `campusId` → `Campus`; `programmeId?` → `Programme`; `groupId?` → `SubjectGroup`                                                                             | `name`, `kind`, `levels`, `active` |
-| `SubjectGroup`          | `programmeId` → `Programme`                                                                                                                                  | `name`, `position`                 |
-| `StudentYearEnrollment` | `campusId` → `Campus`; `studentId` → `Student`; `academicYearId` → `AcademicYear`; `programmeId` → `Programme`; `gradeId` → `Grade`; `homeroomId?` → `Class` | `status`, `startDate`, `endDate?`  |
-| `SubjectSection`        | `campusId` → `Campus`; `academicYearId` → `AcademicYear`; `programmeId` → `Programme`; `subjectId` → `Subject`                                               | `name`                             |
-| `ProgrammeGrade`        | PK (`programmeId`, `gradeId`); `programmeId` → `Programme`; (`gradeId`, `campusId`) → `Grade`                                                                | —                                  |
-| `SectionGrade`          | PK (`sectionId`, `gradeId`); (`sectionId`, `campusId`) → `SubjectSection`; (`gradeId`, `campusId`) → `Grade`                                                 | —                                  |
-| `SectionEnrollment`     | `sectionId` → `SubjectSection`; `studentId` → `Student`                                                                                                      | `joinedAt`, `leftAt?`              |
-| `SectionTeacher`        | `sectionId` → `SubjectSection`; `teacherId` → `Teacher`                                                                                                      | `startDate`, `endDate?`            |
+| Table                   | Foreign keys / composite primary key                                                                                                                         | Other stored columns                 |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------ |
+| `Grade`                 | `campusId` → `Campus`                                                                                                                                        | `level`, `name`                      |
+| `Class`                 | `campusId` → `Campus`; `gradeId` → `Grade`; `programmeId?` → `Programme`; `supervisorId?` → `Teacher`                                                        | `name`, `capacity`                   |
+| `Subject`               | `campusId` → `Campus`; `programmeId?` → `Programme`; `groupId?` → `SubjectGroup`                                                                             | `name`, `kind`, `levels`, `active`   |
+| `SubjectGroup`          | `programmeId` → `Programme`                                                                                                                                  | `name`, `position`                   |
+| `GradingScheme`         | PK (`programmeId`, `academicYearId`); `programmeId` → `Programme`; `academicYearId` → `AcademicYear`                                                         | `rules`, `updatedAt`, `updatedById?` |
+| `StudentYearEnrollment` | `campusId` → `Campus`; `studentId` → `Student`; `academicYearId` → `AcademicYear`; `programmeId` → `Programme`; `gradeId` → `Grade`; `homeroomId?` → `Class` | `status`, `startDate`, `endDate?`    |
+| `SubjectSection`        | `campusId` → `Campus`; `academicYearId` → `AcademicYear`; `programmeId` → `Programme`; `subjectId` → `Subject`                                               | `name`                               |
+| `ProgrammeGrade`        | PK (`programmeId`, `gradeId`); `programmeId` → `Programme`; (`gradeId`, `campusId`) → `Grade`                                                                | —                                    |
+| `SectionGrade`          | PK (`sectionId`, `gradeId`); (`sectionId`, `campusId`) → `SubjectSection`; (`gradeId`, `campusId`) → `Grade`                                                 | —                                    |
+| `SectionEnrollment`     | `sectionId` → `SubjectSection`; `studentId` → `Student`                                                                                                      | `joinedAt`, `leftAt?`                |
+| `SectionTeacher`        | `sectionId` → `SubjectSection`; `teacherId` → `Teacher`                                                                                                      | `startDate`, `endDate?`              |
 
 `Class` is the legacy homeroom; `SubjectSection` is a separate, year-specific
 teaching group. An empty set of `ProgrammeGrade` mappings means unrestricted

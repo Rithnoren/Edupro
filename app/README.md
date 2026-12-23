@@ -210,6 +210,32 @@ used once per programme. `levels` are the options a student can take, such as
 IB CP and AP are off until the school offers them, on the Key Academic Functions
 screen or with `save-programme`.
 
+| Request                      | Body                                                                      |
+| ---------------------------- | ------------------------------------------------------------------------- |
+| `GET /api/v1/setup/grading`  | Returns `years`, and each programme's `schemes` with `rules` and `frozen` |
+| `POST /api/v1/setup/grading` | One `action`, below; all take `programmeId` and `academicYearId`          |
+
+| `action`         | Fields                                              |
+| ---------------- | --------------------------------------------------- |
+| `apply-template` |                                                     |
+| `save`           | `rules`, which replaces the year's rules as a whole |
+| `copy`           | `fromAcademicYearId`, a year of the same programme  |
+
+`rules` has a `method` (`DESCRIPTORS`, `CRITERIA`, `WEIGHTED`, `POINTS` or
+`COMPLETION`), `decimals`, `missingWork`, `scales`, `criteria` and `categories`;
+`src/lib/academic/grading-scheme.ts` defines the fields and checks. Each
+programme has one set of rules per academic year. Once a mark exists in that
+year, the set can no longer be created or changed. Templates are starting
+values, not official boundaries; they reuse the programme's own boundaries where
+it has them.
+
+A mark in a subject class gets a grade from the year's rules only for the
+`WEIGHTED` and `POINTS` methods. Criteria, descriptors and completion are judged
+by the teacher, so the mark is saved without a grade. A year with no rules uses
+the programme boundaries from the Curricula screen, as the older Results screen
+always does. Categories, criteria, level scales and `missingWork` are stored for
+the gradebook, which is not built yet.
+
 ### Academic structure backend
 
 After applying migrations and regenerating Prisma Client, the authenticated

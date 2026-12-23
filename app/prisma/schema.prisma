@@ -228,6 +228,7 @@ model AcademicYear {
   studentEnrollments StudentYearEnrollment[]
   subjectSections SubjectSection[]
   programmeOfferings CampusProgramme[]
+  gradingSchemes GradingScheme[]
 
   @@index([schoolId, campusId])
   @@index([programmeId])
@@ -280,8 +281,23 @@ model Programme {
   academicYears AcademicYear[]
   campusOfferings CampusProgramme[]
   subjectGroups SubjectGroup[]
+  gradingSchemes GradingScheme[]
 
   @@unique([curriculumId, code])
+}
+
+// How a programme grades in one academic year; frozen once marks exist.
+model GradingScheme {
+  programmeId    String
+  programme      Programme    @relation(fields: [programmeId], references: [id], onDelete: Cascade)
+  academicYearId String
+  academicYear   AcademicYear @relation(fields: [academicYearId], references: [id], onDelete: Restrict)
+  rules          Json
+  updatedAt      DateTime     @updatedAt
+  updatedById    String?
+
+  @@id([programmeId, academicYearId])
+  @@index([academicYearId])
 }
 
 // Converts a percentage into the curriculum's grade, e.g. IB MYP 1-7, Cambridge A*-G

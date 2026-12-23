@@ -452,3 +452,122 @@ test("a subject with classes is kept, and can only be made inactive", async () =
   assert.equal((await subjectCommand({ action: "delete-subject", subjectId: unused.id })).status, 200);
   assert.ok(await prisma.auditLog.count({ where: { schoolId: school.id, entity: "subject", action: "delete" } }));
 });
+
+const gradingPath = "/api/v1/setup/grading";
+const gradingCommand = (body) => call(gradingPath, { cookie: adminCookie, method: "POST", body });
+const gradingData = async () => (await call(gradingPath, { cookie: adminCookie })).data;
+const schemesOf = async (code) => (await gradingData()).programmes.find((item) => item.code === code).schemes;
+const yearNamed = async (name) =>
+  (await prisma.academicYear.findFirstOrThrow({ where: { schoolId: school.id, name } })).id;
+
+test("grading rules start from a template or the school's own, one set per programme and year", async () => {
+  assert.equal((await call(gradingPath)).status, 401);
+  assert.equal((await call(gradingPath, { cookie: teacherCookie })).status, 403);
+  const academicYearId = await yearNamed("2030-2031");
+  const programmeId = (await find("IB", "PYP")).id;
+  const apply = { action: "apply-template", programmeId, academicYearId };
+  assert.equal((await gradingCommand({ ...apply, academicYearId: otherYear.id })).status, 404);
+  assert.equal((await gradingCommand({ ...apply, programmeId: otherProgramme.id })).status, 404);
+  assert.equal((await gradingCommand(apply)).status, 201);
+  assert.equal((await gradingCommand(apply)).status, 409);
+  const [pyp] = await schemesOf("PYP");
+  assert.deepEqual([pyp.rules.method, pyp.frozen], ["DESCRIPTORS", false]);
+
+  const national = (await find("NATIONAL", "PRIMARY_SCHOOL")).id;
+  const own = { programmeId: national, academicYearId };
+  assert.equal((await gradingCommand({ action: "apply-template", ...own })).status, 404);
+  const scale = {
+    name: "Out of 100",
+    basis: "PERCENT",
+    bands: [
+      { min: 0, grade: "F" },
+      { min: 50, grade: "P" },
+    ],
+  };
+  assert.equal((await gradingCommand({ action: "save", ...own, rules: { method: "POINTS" } })).status, 400);
+  assert.equal(
+    (await gradingCommand({ action: "save", ...own, rules: { method: "POINTS", scales: [scale] } })).status,
+    201,
+  );
+
+  const myp = (await save("IB", "MYP")).data.id;
+  const group = await subjectCommand({ action: "save-group", programmeId: myp, name: "Sciences" });
+  assert.equal((await gradingCommand({ action: "apply-template", programmeId: myp, academicYearId })).status, 201);
+  const rules = (await schemesOf("MYP"))[0].rules;
+  const criteria = [{ code: "A", name: "Knowing", max: 8, subjectGroupId: group.data.id }, ...rules.criteria];
+  const change = { action: "save", programmeId: myp, academicYearId, rules: { ...rules, criteria } };
+  assert.equal((await gradingCommand(change)).status, 200);
+  assert.equal((await subjectCommand({ action: "delete-group", groupId: group.data.id })).status, 409);
+  const elsewhere = (await inProgramme("DP")).groups[0].id;
+  const wrong = [{ ...criteria[0], subjectGroupId: elsewhere }, ...rules.criteria];
+  assert.equal((await gradingCommand({ ...change, rules: { ...rules, criteria: wrong } })).status, 404);
+});
+
+test("marks use the year's rules and then freeze them; another year can still be set", async () => {
+  const academicYearId = await yearNamed("2030-2031");
+  const programmeId = (await inProgramme("DP")).id;
+  const key = { programmeId, academicYearId };
+  assert.equal((await gradingCommand({ action: "apply-template", ...key })).status, 201);
+  const rules = (await schemesOf("DP"))[0].rules;
+  const main = {
+    name: "School scale",
+    basis: "PERCENT",
+    bands: [
+      { min: 0, grade: "Not yet" },
+      { min: 70, grade: "Secure" },
+    ],
+  };
+  const custom = { ...rules, scales: [main] };
+  assert.equal((await gradingCommand({ action: "save", ...key, rules: custom })).status, 200);
+
+  const section = await prisma.subjectSection.findFirstOrThrow({ where: { programmeId, name: "Chemistry A" } });
+  const grade = await prisma.grade.findFirstOrThrow({ where: { campusId: section.campusId, level: 11 } });
+  const room = await prisma.class.create({ data: { campusId: section.campusId, gradeId: grade.id, name: "11A" } });
+  const user = await prisma.user.create({
+    data: {
+      schoolId: school.id,
+      name: "Marked Student",
+      email: `marked-${now}@test.invalid`,
+      passwordHash: "x",
+      role: "STUDENT",
+      campusId: section.campusId,
+    },
+  });
+  const student = await prisma.student.create({
+    data: { userId: user.id, campusId: section.campusId, code: "M-1", gradeId: grade.id, classId: room.id },
+  });
+  await prisma.sectionEnrollment.create({
+    data: { sectionId: section.id, studentId: student.id, joinedAt: new Date("2030-09-01") },
+  });
+  const task = await prisma.academicTask.create({
+    data: { sectionId: section.id, title: "Practical", type: "SUMMATIVE", maxScore: 10, published: true },
+  });
+  await prisma.taskSubmission.create({
+    data: { taskId: task.id, studentId: student.id, status: "SUBMITTED", submittedAt: new Date() },
+  });
+  const marked = await call("/api/academic", {
+    cookie: adminCookie,
+    method: "POST",
+    body: {
+      action: "record-score",
+      sectionId: section.id,
+      taskId: task.id,
+      studentId: student.id,
+      score: 8,
+      comment: null,
+    },
+  });
+  assert.equal(marked.status, 200);
+  assert.equal(marked.data.gradeLabel, "Secure");
+
+  const refused = await gradingCommand({ action: "save", ...key, rules });
+  assert.equal(refused.status, 409);
+  assert.match(refused.error, /Marks exist/);
+  assert.equal((await schemesOf("DP"))[0].frozen, true);
+
+  const next = await yearNamed("2032-2033");
+  const copy = { action: "copy", programmeId, academicYearId: next, fromAcademicYearId: academicYearId };
+  assert.equal((await gradingCommand(copy)).status, 201);
+  const later = (await schemesOf("DP")).find((scheme) => scheme.academicYearId === next);
+  assert.deepEqual([later.rules.scales[0].name, later.frozen], ["School scale", false]);
+});
