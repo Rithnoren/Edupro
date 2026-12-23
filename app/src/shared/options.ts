@@ -75,9 +75,17 @@ export const parentOptions = async (ctx: Ctx): Promise<Opt[]> =>
   ).map((p) => ({ value: p.id, label: p.user.name + cl(ctx, p) }));
 
 export const subjectOptions = async (ctx: Ctx): Promise<Opt[]> =>
-  (await prisma.subject.findMany({ where: campusWhere(ctx), include: { campus: true }, orderBy: { name: "asc" } })).map(
-    (s) => ({ value: s.id, label: s.name + cl(ctx, s) }),
-  );
+  (
+    await prisma.subject.findMany({
+      where: campusWhere(ctx),
+      include: { campus: true, programme: true },
+      orderBy: [{ name: "asc" }, { programmeId: "asc" }],
+    })
+  ).map((s) => ({
+    // The same name can exist in several programmes.
+    value: s.id,
+    label: `${s.name}${s.programme ? ` (${s.programme.shortName ?? s.programme.code})` : ""}${s.active ? "" : " (inactive)"}${cl(ctx, s)}`,
+  }));
 
 export const gradeOptions = async (ctx: Ctx): Promise<Opt[]> =>
   (

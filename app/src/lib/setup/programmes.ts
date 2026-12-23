@@ -25,7 +25,7 @@ async function createLevels(tx: Prisma.TransactionClient, campusIds: string[], l
 }
 
 /** The school's single campus is its first active one. */
-const firstCampus = (tx: Prisma.TransactionClient, schoolId: string) =>
+export const firstCampus = (tx: Prisma.TransactionClient, schoolId: string) =>
   tx.campus.findFirst({
     where: { schoolId, active: true },
     select: { id: true },

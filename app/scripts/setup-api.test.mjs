@@ -337,3 +337,118 @@ test("the calendar screen still saves through the same rules", async () => {
   });
   assert.equal(duplicate.get("error"), "A term with that name already exists.");
 });
+
+const subjectPath = "/api/v1/setup/subjects";
+const subjectCommand = (body) => call(subjectPath, { cookie: adminCookie, method: "POST", body });
+const subjectData = async () => (await call(subjectPath, { cookie: adminCookie })).data;
+const inProgramme = async (code) => (await subjectData()).programmes.find((item) => item.code === code);
+
+test("IB CP and AP are options the school turns on", async () => {
+  for (const [curriculum, code] of [
+    ["IB", "CP"],
+    ["COLLEGE_BOARD", "AP"],
+  ]) {
+    assert.equal((await find(curriculum, code)).offered, false, code);
+    assert.equal(await inProgramme(code), undefined, code);
+    assert.equal((await save(curriculum, code)).status, 201, code);
+    assert.equal((await find(curriculum, code)).offered, true, code);
+  }
+  assert.deepEqual(labels(await find("COLLEGE_BOARD", "AP")), ["Grade 9", "Grade 10", "Grade 11", "Grade 12"]);
+  assert.deepEqual(labels(await find("IB", "CP")), ["Grade 11", "Grade 12"]);
+
+  assert.equal((await save("COLLEGE_BOARD", "AP", { active: false })).status, 200);
+  assert.equal((await find("COLLEGE_BOARD", "AP")).offered, false);
+});
+
+test("a template adds groups, levels and core courses once, without overwriting", async () => {
+  assert.equal((await call(subjectPath)).status, 401);
+  assert.equal((await call(subjectPath, { cookie: teacherCookie })).status, 403);
+  assert.equal((await save("IB", "DP")).status, 201);
+  const { id: programmeId, hasTemplate } = await inProgramme("DP");
+  assert.equal(hasTemplate, true);
+
+  const applied = await subjectCommand({ action: "apply-template", programmeId });
+  assert.equal(applied.status, 200);
+  assert.ok(applied.data.subjectsCreated > 10);
+  const dp = await inProgramme("DP");
+  const named = (name) => dp.subjects.find((subject) => subject.name === name);
+  assert.deepEqual(named("Biology").levels, ["SL", "HL"]);
+  assert.deepEqual([named("Theory of knowledge").kind, named("Theory of knowledge").levels], ["CORE_COURSE", []]);
+  assert.equal(dp.groups.length, 7);
+  assert.ok(dp.subjects.every((subject) => subject.groupId));
+
+  const biology = { action: "save-subject", programmeId, subjectId: named("Biology").id, name: "Biology" };
+  assert.equal((await subjectCommand({ ...biology, levels: ["HL"] })).status, 200);
+  const again = await subjectCommand({ action: "apply-template", programmeId });
+  assert.deepEqual(again.data, { groupsCreated: 0, subjectsCreated: 0 });
+  const kept = (await inProgramme("DP")).subjects.find((subject) => subject.name === "Biology");
+  assert.deepEqual([kept.levels, kept.groupId], [["HL"], named("Biology").groupId]);
+
+  assert.equal(
+    (await subjectCommand({ action: "apply-template", programmeId: (await find("COLLEGE_BOARD", "AP")).id })).status,
+    409,
+  );
+  const national = (await find("NATIONAL", "PRIMARY_SCHOOL")).id;
+  assert.equal((await subjectCommand({ action: "apply-template", programmeId: national })).status, 404);
+  assert.equal((await subjectCommand({ action: "apply-template", programmeId: otherProgramme.id })).status, 404);
+});
+
+test("subject names are unique within a programme, and groups stay in theirs", async () => {
+  const dp = (await inProgramme("DP")).id;
+  const pyp = (await inProgramme("PYP")).id;
+  const create = (programmeId, extra = {}) =>
+    subjectCommand({ action: "save-subject", programmeId, name: "Biology", ...extra });
+  assert.equal((await create(dp)).status, 409);
+  assert.equal((await create(pyp, { levels: ["SL", "SL"] })).status, 400);
+  const sciences = (await inProgramme("DP")).groups.find((group) => group.name === "Sciences");
+  assert.equal((await create(pyp, { groupId: sciences.id })).status, 404);
+  const created = await create(pyp);
+  assert.equal(created.status, 201);
+
+  const group = await subjectCommand({ action: "save-group", programmeId: pyp, name: "Inquiry" });
+  assert.equal(group.status, 201);
+  const move = { action: "save-subject", subjectId: created.data.id, name: "Biology" };
+  assert.equal((await subjectCommand({ ...move, programmeId: pyp, groupId: group.data.id })).status, 200);
+  const remove = { action: "delete-group", groupId: group.data.id };
+  assert.equal((await subjectCommand(remove)).status, 409);
+  const sl = await subjectCommand({ ...move, programmeId: (await inProgramme("CP")).id, name: "Human biology" });
+  assert.equal(sl.status, 200);
+  const moved = await prisma.subject.findUniqueOrThrow({ where: { id: created.data.id } });
+  assert.equal(moved.groupId, null);
+  assert.equal((await subjectCommand(remove)).status, 200);
+
+  const campus = await prisma.campus.findFirstOrThrow({ where: { schoolId: school.id } });
+  await prisma.subject.create({ data: { campusId: campus.id, name: "Unassigned" } });
+  await assert.rejects(prisma.subject.create({ data: { campusId: campus.id, name: "Unassigned" } }));
+  await assert.rejects(
+    prisma.subject.update({ where: { id: created.data.id }, data: { groupId: sciences.id } }),
+    "a group of another programme",
+  );
+  const form = await (await fetch(`${base}/teachers/new`, { headers: { cookie: adminCookie } })).text();
+  assert.ok(form.includes("Biology (IB DP)"));
+});
+
+test("a subject with classes is kept, and can only be made inactive", async () => {
+  const dp = await inProgramme("DP");
+  const chemistry = dp.subjects.find((subject) => subject.name === "Chemistry");
+  const campus = await prisma.campus.findFirstOrThrow({ where: { schoolId: school.id } });
+  const year = await prisma.academicYear.findFirstOrThrow({ where: { schoolId: school.id } });
+  await prisma.subjectSection.create({
+    data: {
+      campusId: campus.id,
+      academicYearId: year.id,
+      programmeId: dp.id,
+      subjectId: chemistry.id,
+      name: "Chemistry A",
+    },
+  });
+  const change = { action: "save-subject", subjectId: chemistry.id, name: "Chemistry" };
+  const pyp = (await inProgramme("PYP")).id;
+  assert.equal((await subjectCommand({ ...change, programmeId: pyp })).status, 409);
+  assert.equal((await subjectCommand({ action: "delete-subject", subjectId: chemistry.id })).status, 409);
+  assert.equal((await subjectCommand({ ...change, programmeId: dp.id, active: false })).status, 200);
+
+  const unused = dp.subjects.find((subject) => subject.name === "Physics");
+  assert.equal((await subjectCommand({ action: "delete-subject", subjectId: unused.id })).status, 200);
+  assert.ok(await prisma.auditLog.count({ where: { schoolId: school.id, entity: "subject", action: "delete" } }));
+});

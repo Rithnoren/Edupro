@@ -35,6 +35,12 @@ enum LevelTerm {
   YEAR
 }
 
+// A core course such as Theory of Knowledge is taught in a class but is not a subject choice.
+enum SubjectKind {
+  SUBJECT
+  CORE_COURSE
+}
+
 enum TxType {
   INCOME
   EXPENSE
@@ -273,6 +279,7 @@ model Programme {
   gradeMappings ProgrammeGrade[]
   academicYears AcademicYear[]
   campusOfferings CampusProgramme[]
+  subjectGroups SubjectGroup[]
 
   @@unique([curriculumId, code])
 }
@@ -471,11 +478,30 @@ model Subject {
   name        String
   programmeId String?
   programme   Programme? @relation(fields: [programmeId], references: [id], onDelete: SetNull)
+  // A database trigger keeps the group in the subject's own programme.
+  groupId     String?
+  group       SubjectGroup? @relation(fields: [groupId], references: [id], onDelete: Restrict)
+  kind        SubjectKind @default(SUBJECT)
+  // Levels a student can take it at, e.g. SL and HL, or Core and Extended
+  levels      String[]   @default([])
+  active      Boolean    @default(true)
   teachers    Teacher[]
   lessons     Lesson[]
   sections    SubjectSection[]
 
-  @@unique([campusId, name])
+  // In the database this also treats a missing programme as one value (NULLS NOT DISTINCT).
+  @@unique([campusId, programmeId, name])
+}
+
+model SubjectGroup {
+  id          String    @id @default(cuid())
+  programmeId String
+  programme   Programme @relation(fields: [programmeId], references: [id], onDelete: Cascade)
+  name        String
+  position    Int       @default(0)
+  subjects    Subject[]
+
+  @@unique([programmeId, name])
 }
 
 model Lesson {

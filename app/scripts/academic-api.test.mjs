@@ -199,6 +199,9 @@ test("academic operations validate scope, membership and visibility", async () =
   assert.equal((await post(outsiderCookie, sectionInput)).status, 404);
   assert.equal((await post(adminCookie, sectionInput, "http://other.invalid")).status, 403);
   assert.equal((await post(studentCookie, sectionInput)).status, 403);
+  await prisma.subject.update({ where: { id: subject.id }, data: { active: false } });
+  assert.equal((await post(adminCookie, { ...sectionInput, name: "Retired subject" })).status, 400);
+  await prisma.subject.update({ where: { id: subject.id }, data: { active: true } });
   const section = await post(adminCookie, sectionInput);
   assert.equal(section.status, 201);
   sectionId = section.data.id;

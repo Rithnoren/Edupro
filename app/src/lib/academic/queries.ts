@@ -401,8 +401,8 @@ export async function getCatalog(ctx: Ctx) {
       select: { id: true, campusId: true, gradeId: true, programmeId: true, name: true },
     }),
     prisma.subject.findMany({
-      where: { campusId: campuses, campus: { schoolId: ctx.schoolId, active: true } },
-      select: { id: true, campusId: true, programmeId: true, name: true },
+      where: { campusId: campuses, campus: { schoolId: ctx.schoolId, active: true }, active: true },
+      select: { id: true, campusId: true, programmeId: true, name: true, kind: true, levels: true },
     }),
     prisma.student.findMany({
       where: {

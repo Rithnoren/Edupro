@@ -188,6 +188,28 @@ The Key Academic Functions screen and this API share
 The integration test `scripts/setup-api.test.mjs` needs a database named
 `edupro_setup_test_<12 hex>` and a server on port 31773.
 
+| Request                       | Body                                                                                                       |
+| ----------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `GET /api/v1/setup/subjects`  | Returns `programmes` (offered or holding subjects) with `groups` and `subjects`, and `unassigned` subjects |
+| `POST /api/v1/setup/subjects` | One `action`, below                                                                                        |
+
+| `action`         | Fields                                                                                                                                  |
+| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `apply-template` | `programmeId`                                                                                                                           |
+| `save-group`     | `programmeId`, `name`; optional `position`, and `groupId` to change a group                                                             |
+| `delete-group`   | `groupId` (empty groups only)                                                                                                           |
+| `save-subject`   | `programmeId`, `name`; optional `groupId`, `kind` (`SUBJECT` or `CORE_COURSE`), `levels`, `active`, and `subjectId` to change a subject |
+| `delete-subject` | `subjectId` (subjects without classes or lessons only)                                                                                  |
+
+A template is an editable starting list for IB PYP, MYP, DP and CP, the four
+Cambridge programmes and AP. It adds only what is missing and never changes what
+the school has. Check it against the current programme guides. A subject name is
+used once per programme. `levels` are the options a student can take, such as
+`SL` and `HL`. An inactive subject cannot get new classes.
+
+IB CP and AP are off until the school offers them, on the Key Academic Functions
+screen or with `save-programme`.
+
 ### Academic structure backend
 
 After applying migrations and regenerating Prisma Client, the authenticated

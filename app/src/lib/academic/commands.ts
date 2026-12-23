@@ -511,6 +511,7 @@ export async function executeAcademicCommand(ctx: Ctx, command: AcademicCommand)
             campusId: command.campusId,
             programmeId: command.programmeId,
             programme: { curriculum: { schoolId: ctx.schoolId } },
+            active: true,
           },
         });
         if (!subject) throw new AcademicError("Subject and programme must belong to this campus and school.");
